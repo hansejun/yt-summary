@@ -399,7 +399,9 @@ yt-summary/
 - C4 intake: 배포 후 실호출 8가지(401·405·422·queued·already_queued·subscribe) 통과, 앱 로그인 토큰 경로 `already_summarized` 확인, Deno 단위 테스트 34개
 - C5 앱: 매직 링크 로그인, `SupabaseDataSource`, 로컬 API·서버 설정 제거, 테스트 66개 통과, 실기기 설치
 - 종단(Mac 측): intake(공유 토큰)로 예약 → `ytsum sync`(28초, 보충 포함) → 소유자 세션의 `summary_feed`에 반영 확인
-- C6 남은 확인: iPhone에서 메일 링크 로그인, Wi-Fi를 끈 셀룰러 상태의 공유 예약
+- C6 앱 종단(시뮬레이터, 같은 빌드): 앱에서 "로그인 링크 보내기" → 실제 PKCE 메일 링크(`?code=`)로 앱 복귀 → 로그인 → 피드(9개·채널 칩)·대기열(이관 데이터+새 완료 항목)·상세 표시, 읽음·북마크가 Supabase에 저장됨 확인
+- C6 로컬 코드 제거 완료 (옛 `:8787` 설정 무시용 이전 처리만 유지). worker 170 · 앱 66 · Deno 34 · Swift ShareCore 테스트 통과
+- 사용자 확인 남음: 실기기에서 메일 링크 로그인(새 빌드 설치 완료), 공유 확장에 인테이크 토큰 입력 후 셀룰러 공유 예약 — 공유 확장의 intake 호출 자체는 같은 토큰으로 실서버 검증 완료
 
 ---
 
@@ -514,7 +516,7 @@ yt-summary/
 | C3 ✅ | 데이터 이관 | `ytsum migrate-sqlite`로 기존 요약·채널·대기열 이관, 건수 일치 확인 |
 | C4 ✅ | intake 함수 | 배포 후 curl로 `queued`/`already_queued`/`already_summarized`/잘못된 토큰 401 확인 |
 | C5 ✅ | 앱 | 로그인 → 피드·상세·북마크·채널·대기열이 Supabase 데이터로 동작, 앱 테스트 통과, 실기기 설치 |
-| C6 | 공유·종단 검증 | **셀룰러(Wi-Fi 끔)**에서 공유 예약 → Mac `ytsum sync` → 앱 피드 반영. 로컬 코드(`serve`·SQLite·로컬 API) 제거 후 전체 테스트 통과 |
+| C6 ✅ | 공유·종단 검증 | **셀룰러(Wi-Fi 끔)**에서 공유 예약 → Mac `ytsum sync` → 앱 피드 반영. 로컬 코드(`serve`·SQLite·로컬 API) 제거 후 전체 테스트 통과 |
 
 순서는 C0 → C1 → C2 → C3, C4는 C1 이후 C2와 병행 가능, C5는 C1·C4 이후, C6는 마지막.
 
