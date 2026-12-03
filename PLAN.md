@@ -402,7 +402,8 @@ yt-summary/
 - C6 앱 종단(시뮬레이터, 같은 빌드): 앱에서 "로그인 링크 보내기" → 실제 PKCE 메일 링크(`?code=`)로 앱 복귀 → 로그인 → 피드(9개·채널 칩)·대기열(이관 데이터+새 완료 항목)·상세 표시, 읽음·북마크가 Supabase에 저장됨 확인
 - C6 로컬 코드 제거 완료 (옛 `:8787` 설정 무시용 이전 처리만 유지). worker 170 · 앱 66 · Deno 34 · Swift ShareCore 테스트 통과
 - C6 공유 확장 종단(시뮬레이터, 같은 빌드): Safari YouTube 페이지 → 공유 시트 "YT Summary" → 설정에 인테이크 토큰 붙여넣기·저장 → 미리보기(제목·채널·썸네일) → "요약 예약" → "예약됨 · 다음 sync 때 요약됩니다" 표시, Supabase `share_requests`에 `summarize/pending` 행 생성 확인(공용 인터넷 경로라 LAN 의존 없음, 확인 후 테스트 행 삭제)
-- 사용자 확인 남음: 실기기에서 메일 링크 로그인(새 빌드 설치 완료), 공유 확장에 인테이크 토큰 입력 후 셀룰러 공유 예약 — 같은 빌드·같은 경로를 시뮬레이터에서 검증 완료
+- 공유 확장 개선: 매번 토큰 입력을 요구하던 문제 → 빌드 때 인테이크 토큰을 확장에 포함(`ShareExtension.xcconfig` + gitignore된 `IntakeSecrets.xcconfig`, `app/ios/scripts/write_intake_secrets.sh`로 생성). 직접 저장한 토큰이 있으면 우선
+- C6 실기기 종단 ✅: iPhone에서 메일 링크 로그인 → 셀룰러 IP(106.101.x)로 세션 갱신·피드·대기열·상세 조회 로그 확인. 셀룰러에서 YouTube 공유 → 토큰 입력 없이 "예약됨" → intake 201, `share_requests` pending(a9-CHOYNpVM) → Mac `ytsum sync`(78초) → `summary_feed` 반영
 
 ---
 
