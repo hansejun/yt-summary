@@ -106,7 +106,16 @@ struct ConfigStore {
     private let tokenKey = "ytsum.intake.token"
     private let legacyServerKey = "ytsum.server"
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    /// 빌드 때 넣은 토큰 (Info.plist `YTSumIntakeToken` ← ShareExtension.xcconfig). 없으면 빈 문자열.
+    private let bundledToken: String
+
+    init(defaults: UserDefaults = .standard, bundledToken: String? = nil) {
+        self.defaults = defaults
+        let raw = bundledToken ?? (Bundle.main.object(forInfoDictionaryKey: "YTSumIntakeToken") as? String) ?? ""
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 빌드 변수가 치환되지 않은 경우("$(...)")는 무시
+        self.bundledToken = t.hasPrefix("$(") ? "" : t
+    }
 
     func load() -> ServerConfig {
         var server = defaults.string(forKey: serverKey)
@@ -115,8 +124,10 @@ struct ConfigStore {
             server = legacy  // 로컬 서버가 아닌 예전 값만 이어받는다
         }
         if let s = server, ServerConfig.isLegacyLocalServer(s) { server = nil }
+        // 직접 저장한 토큰이 우선, 없으면 빌드에 포함된 토큰을 쓴다 → 보통은 입력할 필요가 없다
+        let savedToken = defaults.string(forKey: tokenKey).flatMap { $0.isEmpty ? nil : $0 }
         return ServerConfig(server: server ?? ServerConfig.defaultServer,
-                            token: defaults.string(forKey: tokenKey) ?? "")
+                            token: savedToken ?? bundledToken)
     }
 
     func save(_ config: ServerConfig) {

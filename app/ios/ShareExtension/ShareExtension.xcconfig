@@ -1,0 +1,5 @@
+// 공유 확장 빌드 설정
+// YTSUM_INTAKE_TOKEN은 git에 올리지 않는 IntakeSecrets.xcconfig에서 읽는다.
+// 생성: app/ios/scripts/write_intake_secrets.sh (~/.ytsum/config.json의 intake_token 사용)
+YTSUM_INTAKE_TOKEN =
+#include? "IntakeSecrets.xcconfig"

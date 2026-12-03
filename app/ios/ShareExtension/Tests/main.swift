@@ -52,6 +52,17 @@ let keepSuite = UserDefaults(suiteName: "ytsum.test.keep.\(UUID().uuidString)")!
 keepSuite.set("https://custom.example/intake", forKey: "ytsum.server")
 check(ConfigStore(defaults: keepSuite).load().server == "https://custom.example/intake", "로컬이 아닌 옛 주소는 유지")
 
+// 빌드에 포함된 토큰: 저장값이 없으면 사용, 저장값이 있으면 저장값 우선, 미치환 변수는 무시
+let bundledSuite = UserDefaults(suiteName: "ytsum.test.bundled.\(UUID().uuidString)")!
+let bundled = ConfigStore(defaults: bundledSuite, bundledToken: " built-in ")
+check(bundled.load().token == "built-in" && bundled.load().isComplete, "빌드 토큰만으로 설정 완료")
+bundledSuite.set("", forKey: "ytsum.intake.token")
+check(bundled.load().token == "built-in", "빈 저장값이면 빌드 토큰")
+bundled.save(ServerConfig(server: ServerConfig.defaultServer, token: "manual"))
+check(bundled.load().token == "manual", "직접 저장한 토큰 우선")
+check(ConfigStore(defaults: UserDefaults(suiteName: "ytsum.test.raw.\(UUID().uuidString)")!,
+                  bundledToken: "$(YTSUM_INTAKE_TOKEN)").load().token == "", "미치환 빌드 변수 무시")
+
 // 요청 생성
 let cfg = ServerConfig(server: defURL + "/", token: "secret")
 let req = QueueClient.makeRequest(config: cfg, sharedText: "https://youtu.be/dQw4w9WgXcQ", kind: .subscribe)!

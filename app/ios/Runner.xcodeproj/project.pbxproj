@@ -67,6 +67,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		5A1E7C0B2D3F4E5A6B7C8D90 /* ShareExtension.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShareExtension.xcconfig; sourceTree = "<group>"; };
 		092DB09531CB5A58EA5EF25B /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
@@ -159,6 +160,7 @@
 				1CB84A0C950BC2385228BFBE /* ShareView.swift */,
 				7A9985D17D26CF3D01226EE9 /* ShareViewController.swift */,
 				3F4953CACBA638448309C7FC /* Info.plist */,
+				5A1E7C0B2D3F4E5A6B7C8D90 /* ShareExtension.xcconfig */,
 			);
 			name = ShareExtension;
 			path = ShareExtension;
@@ -513,6 +515,7 @@
 /* Begin XCBuildConfiguration section */
 		013107D210F8722B7739BDA5 /* Profile */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A1E7C0B2D3F4E5A6B7C8D90 /* ShareExtension.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_MODULES = YES;
@@ -827,6 +830,7 @@
 		};
 		B94CA65A5F3882110594638D /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A1E7C0B2D3F4E5A6B7C8D90 /* ShareExtension.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_MODULES = YES;
@@ -858,6 +862,7 @@
 		};
 		F532AEB3B8D29C0687AD3568 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A1E7C0B2D3F4E5A6B7C8D90 /* ShareExtension.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_MODULES = YES;

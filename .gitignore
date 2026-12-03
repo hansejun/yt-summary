@@ -16,3 +16,6 @@ supabase/.branches/
 
 # macOS
 .DS_Store
+
+# 공유 확장에 넣는 인테이크 토큰 (scripts/write_intake_secrets.sh로 생성)
+app/ios/ShareExtension/IntakeSecrets.xcconfig
