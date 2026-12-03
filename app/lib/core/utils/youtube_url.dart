@@ -24,7 +24,8 @@ class YoutubeUrl {
   bool get isChannel => kind == YoutubeUrlKind.channel;
 }
 
-final _urlPattern = RegExp(r'(?:https?://)?(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)[^\s<>"]*',
+final _urlPattern = RegExp(
+    r'(?:https?://)?(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)[^\s<>"]*',
     caseSensitive: false);
 final _idPattern = RegExp(r'^[A-Za-z0-9_-]{6,}$');
 
@@ -62,8 +63,7 @@ YoutubeUrl? parseYoutubeUrl(String text) {
     } else if ((first == 'live' || first == 'shorts' || first == 'embed') &&
         segs.length >= 2 &&
         _idPattern.hasMatch(segs[1])) {
-      return YoutubeUrl(
-          kind: YoutubeUrlKind.video, url: raw, videoId: segs[1]);
+      return YoutubeUrl(kind: YoutubeUrlKind.video, url: raw, videoId: segs[1]);
     } else if (first.startsWith('@')) {
       return YoutubeUrl(
           kind: YoutubeUrlKind.channel, url: raw, channelRef: first);

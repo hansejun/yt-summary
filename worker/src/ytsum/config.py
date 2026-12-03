@@ -15,16 +15,14 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    db_path: Path = CONFIG_DIR / "ytsum.db"
+    database_url: str | None = (
+        None  # Supabase Postgres 연결 문자열 (YTSUM_DATABASE_URL, Session pooler)
+    )
     cache_dir: Path = CONFIG_DIR / "cache"
-    config_path: Path = CONFIG_DIR / "config.json"  # API 토큰 등 (serve가 사용)
+    config_path: Path = CONFIG_DIR / "config.json"  # intake 토큰 등 (ytsum intake-token이 읽음)
     claude_model: str = "opus"
     claude_timeout_sec: int = 900  # claude -p 1회 호출 제한 시간
     aside_profile: str | None = None  # Aside 브라우저 프로필 ID (선택)
-
-    @property
-    def resolved_db_path(self) -> Path:
-        return self.db_path.expanduser()
 
     @property
     def resolved_config_path(self) -> Path:
@@ -33,6 +31,10 @@ class Settings(BaseSettings):
     @property
     def resolved_cache_dir(self) -> Path:
         return self.cache_dir.expanduser()
+
+
+# 이전 로컬 SQLite 파일 위치 (migrate-sqlite의 기본 입력)
+LEGACY_DB_PATH = CONFIG_DIR / "ytsum.db"
 
 
 @lru_cache

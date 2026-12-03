@@ -6,7 +6,8 @@ import '../../summary/domain/entities/summary.dart';
 
 /// 피드 조회 조건 (값 비교 가능).
 class FeedQuery {
-  const FeedQuery({this.channelId, this.bookmarked = false, this.unread = false});
+  const FeedQuery(
+      {this.channelId, this.bookmarked = false, this.unread = false});
 
   final String? channelId;
   final bool bookmarked;
@@ -106,7 +107,8 @@ class FeedController extends FamilyAsyncNotifier<FeedState, FeedQuery> {
   Future<void> loadMore() async {
     final current = state.valueOrNull;
     if (current == null || !current.hasMore || current.isLoadingMore) return;
-    state = AsyncData(current.copyWith(isLoadingMore: true, loadMoreFailed: false));
+    state =
+        AsyncData(current.copyWith(isLoadingMore: true, loadMoreFailed: false));
     try {
       final page = await ref.read(feedRepositoryProvider).listSummaries(
             limit: AppConfig.feedPageSize,

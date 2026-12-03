@@ -9,15 +9,14 @@ sealed class Failure implements Exception {
   String toString() => '$runtimeType: $message';
 }
 
-/// 서버에 연결할 수 없음 (Wi-Fi 다름, 서버 꺼짐, 타임아웃 등).
+/// 서버에 연결할 수 없음 (인터넷 끊김, 타임아웃 등).
 final class ConnectionFailure extends Failure {
-  const ConnectionFailure()
-      : super('Mac의 ytsum serve에 연결할 수 없습니다 (같은 Wi-Fi인지 확인)');
+  const ConnectionFailure() : super('서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.');
 }
 
-/// 401 — 토큰 불일치.
+/// 401 — 로그인 만료/인증 실패.
 final class UnauthorizedFailure extends Failure {
-  const UnauthorizedFailure([super.message = '인증에 실패했습니다. 설정에서 토큰을 확인하세요.']);
+  const UnauthorizedFailure([super.message = '로그인이 만료되었습니다. 다시 로그인하세요.']);
 }
 
 /// 404.

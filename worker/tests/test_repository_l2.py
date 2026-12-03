@@ -1,10 +1,8 @@
 """L2 저장소 기능: 채널·대기열·요약 목록(커서)·읽음/북마크."""
 
-import sqlite3
-
 import pytest
 
-from ytsum.db.models import InvalidCursorError
+from ytsum.db.models import DuplicateShareRequestError, InvalidCursorError
 from ytsum.summarize.models import SummaryResult
 
 
@@ -24,7 +22,7 @@ def _summarized(repo, vid, *, channel_id=None, created_at="2026-12-01T00:00:00.0
     repo.save_summary(video_id, _result(f"요약 {vid}"), model="m", processing_sec=1)
     repo.update_video_status(video_id, "done")
     repo.conn.execute(
-        "UPDATE summaries SET created_at = ? WHERE video_id = ?", (created_at, video_id)
+        "UPDATE summaries SET created_at = %s WHERE video_id = %s", (created_at, video_id)
     )
     return video_id
 
@@ -54,7 +52,7 @@ def test_대기열_생성_조회_상태전이_삭제(repo):
     )
     assert a.status == "pending" and a.handled_at is None
     # 같은 영상의 진행 중 요약 예약은 하나만
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(DuplicateShareRequestError):
         repo.create_share_request(kind="summarize", url="u1", youtube_video_id="vvvvvvvvv01")
     assert (
         repo.find_active_share_request(kind="summarize", youtube_video_id="vvvvvvvvv01").id == a.id
@@ -77,11 +75,11 @@ def test_대기열_목록_순서와_실패_되돌리기(repo):
     first = repo.create_share_request(kind="summarize", url="u1", youtube_video_id="vvvvvvvvv01")
     second = repo.create_share_request(kind="subscribe", url="u2")
     repo.conn.execute(
-        "UPDATE share_requests SET created_at = '2026-12-01T00:00:00.000Z' WHERE id = ?",
+        "UPDATE share_requests SET created_at = '2026-12-01T00:00:00.000Z' WHERE id = %s",
         (first.id,),
     )
     repo.conn.execute(
-        "UPDATE share_requests SET created_at = '2026-12-02T00:00:00.000Z' WHERE id = ?",
+        "UPDATE share_requests SET created_at = '2026-12-02T00:00:00.000Z' WHERE id = %s",
         (second.id,),
     )
     assert [r.id for r in repo.list_share_requests()] == [second.id, first.id]  # 최신순
@@ -123,15 +121,13 @@ def test_영상_상태별_조회와_pending_순서(repo):
     assert repo.get_video_by_youtube_id("skp00000001").source == "share"
 
 
-def test_실패_영상과_멈춘_영상_되돌리기(repo):
+def test_실패_영상과_멈춘_영상_되돌리기(repo, backdate):
     f = repo.upsert_video(youtube_video_id="fail0000001", title="f", source="cli")
     repo.update_video_status(f, "failed", "에러")
     s = repo.upsert_video(youtube_video_id="stuck000001", title="s", source="cli")
     repo.update_video_status(s, "summarizing")
     assert repo.reset_stuck_videos() == 0  # 방금 갱신 → 멈춘 게 아님
-    repo.conn.execute(
-        "UPDATE videos SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", (s,)
-    )
+    backdate("videos", "updated_at", "2020-01-01T00:00:00Z", "id = %s", (s,))
     assert repo.reset_failed_videos() == 1 and repo.reset_stuck_videos() == 1
     assert {v.status for v in repo.list_videos_by_status(["pending"])} == {"pending"}
     assert len(repo.list_pending_videos()) == 2
@@ -172,7 +168,7 @@ def test_요약_목록_커서_페이지네이션과_필터(repo):
 
 def test_요약_상세와_플래그_갱신(repo):
     vid = _summarized(repo, "vvvvvvvvv01")
-    repo.conn.execute("UPDATE videos SET description = '설명란' WHERE id = ?", (vid,))
+    repo.conn.execute("UPDATE videos SET description = '설명란' WHERE id = %s", (vid,))
     d = repo.get_summary_detail(vid)
     assert d.key_points == ["a"] and d.sections[0].enriched is False and d.sources == []
     assert d.description == "설명란" and d.youtube_url.endswith("watch?v=vvvvvvvvv01")
@@ -181,8 +177,9 @@ def test_요약_상세와_플래그_갱신(repo):
     assert d.is_read is True and d.is_bookmarked is False
     d = repo.update_summary_flags(vid, is_bookmarked=True)
     assert d.is_read is True and d.is_bookmarked is True
-    assert repo.get_summary_detail("없는id") is None
-    assert repo.update_summary_flags("없는id", is_read=True) is None
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert repo.get_summary_detail(missing) is None
+    assert repo.update_summary_flags(missing, is_read=True) is None
 
 
 def test_보충_저장은_섹션_출처_플래그를_갱신한다(repo):
@@ -199,3 +196,25 @@ def test_보충_저장은_섹션_출처_플래그를_갱신한다(repo):
     d = repo.get_summary_detail(vid)
     assert d.enriched and d.sections[0].enriched and d.sources[0].url == "https://example.com"
     assert d.confidence == 0.95 and d.tldr == "새 요약"
+
+
+def test_같은_시각의_요약도_커서로_빠짐없이_넘긴다(repo):
+    same = "2026-12-01T00:00:00.123456Z"
+    ids = [_summarized(repo, f"vvvvvvvvv0{i}", created_at=same) for i in range(1, 5)]
+    seen: list[str] = []
+    cursor = None
+    while True:
+        page = repo.list_summaries(limit=3, cursor=cursor)
+        seen += [i.video_id for i in page.items]
+        cursor = page.next_cursor
+        if not cursor:
+            break
+    assert sorted(seen) == sorted(ids) and len(seen) == 4
+
+
+def test_형식이_틀린_커서는_InvalidCursorError(repo):
+    import base64
+
+    bad = base64.urlsafe_b64encode(b"not-a-date|not-a-uuid").decode()
+    with pytest.raises(InvalidCursorError):
+        repo.list_summaries(cursor=bad)

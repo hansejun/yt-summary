@@ -66,7 +66,8 @@ class ChannelsPage extends ConsumerWidget {
                   itemCount: channels.length,
                   separatorBuilder: (_, __) =>
                       const SizedBox(height: AppSpacing.md),
-                  itemBuilder: (context, i) => _ChannelTile(channel: channels[i]),
+                  itemBuilder: (context, i) =>
+                      _ChannelTile(channel: channels[i]),
                 ),
         ),
       ),
@@ -94,8 +95,8 @@ class _ChannelTile extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('채널을 삭제할까요?'),
-        content: Text(
-            '"${channel.title}" 채널 연결만 해제되며, 이미 만들어진 영상과 요약은 그대로 남습니다.'),
+        content:
+            Text('"${channel.title}" 채널 연결만 해제되며, 이미 만들어진 영상과 요약은 그대로 남습니다.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -107,8 +108,10 @@ class _ChannelTile extends ConsumerWidget {
       ),
     );
     if (ok == true && context.mounted) {
-      await _run(context,
-          () => ref.read(channelsControllerProvider.notifier).delete(channel.id));
+      await _run(
+          context,
+          () =>
+              ref.read(channelsControllerProvider.notifier).delete(channel.id));
     }
   }
 

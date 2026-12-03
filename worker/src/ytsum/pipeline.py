@@ -9,8 +9,8 @@ from typing import Literal
 
 from ytsum.cache import VideoCache
 from ytsum.config import get_settings
-from ytsum.db.repository import Repository, SqliteRepository, SummaryRecord, VideoRow
-from ytsum.db.sqlite import connect
+from ytsum.db.postgres import connect
+from ytsum.db.repository import PostgresRepository, Repository, SummaryRecord, VideoRow
 from ytsum.summarize.claude import ClaudeError, UsageLimitError
 from ytsum.summarize.enrich import enrich_summary, needs_enrichment
 from ytsum.summarize.models import SummaryResult
@@ -111,7 +111,7 @@ def process_video(
                 youtube_video_id,
                 source,
                 force,
-                repo=SqliteRepository(conn),
+                repo=PostgresRepository(conn),
                 on_progress=emit,
                 enrich=enrich,
             )

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/services.dart';
 
 import 'tokens.dart';
@@ -64,9 +65,8 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: s.contains(WidgetState.selected)
-                  ? c.accent
-                  : c.textTertiary,
+              color:
+                  s.contains(WidgetState.selected) ? c.accent : c.textTertiary,
             )),
         iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
               size: 22,
@@ -116,7 +116,9 @@ class AppTheme {
       switchTheme: SwitchThemeData(
         thumbColor: const WidgetStatePropertyAll(Colors.white),
         trackColor: WidgetStateProperty.resolveWith((s) =>
-            s.contains(WidgetState.selected) ? AppAccent.indigo : c.borderStrong),
+            s.contains(WidgetState.selected)
+                ? AppAccent.indigo
+                : c.borderStrong),
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -128,7 +130,7 @@ class AppTheme {
           side: BorderSide(color: c.borderStrong),
         ),
       ),
-      dialogTheme: DialogTheme(
+      dialogTheme: DialogThemeData(
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(

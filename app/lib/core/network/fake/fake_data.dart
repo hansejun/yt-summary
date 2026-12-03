@@ -144,8 +144,7 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
             '출처 URL을 반드시 첨부하게 하고, 출처가 없는 주장은 최종 답변에서 제외했습니다.'),
         _sec('시청자 Q&A',
             '- "로컬 모델로도 가능한가요?" → 가능하지만 도구 호출 정확도 편차가 큼\n- "프레임워크 추천?" → 먼저 직접 루프를 만들어 볼 것'),
-        _sec('마무리와 다음 라이브',
-            '다음 라이브에서는 **멀티 에이전트 협업**과 평가 자동화를 다룰 예정입니다.'),
+        _sec('마무리와 다음 라이브', '다음 라이브에서는 **멀티 에이전트 협업**과 평가 자동화를 다룰 예정입니다.'),
       ],
       keywords: ['AI 에이전트', '도구 호출', '평가', '관측성', '프롬프트 캐시', 'HITL'],
       sources: [
@@ -182,14 +181,20 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
             enriched: true),
         _sec('가장 힘들었던 점',
             '1. 컴파일 시간 (증분 빌드 8~40초)\n2. 라이프타임 에러 메시지 학습 곡선\n3. 생태계 라이브러리 성숙도 차이'),
-        _sec('조언',
-            '전체 재작성보다 **병목 구간부터 교체**하세요. 팀의 학습 시간을 일정에 반드시 포함시키세요.'),
+        _sec('조언', '전체 재작성보다 **병목 구간부터 교체**하세요. 팀의 학습 시간을 일정에 반드시 포함시키세요.'),
       ],
       keywords: ['Rust', '백엔드', '마이그레이션', 'tokio', '스트랭글러 패턴'],
       sources: [
-        {'title': 'The Rust Programming Language — Ownership', 'url': 'https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html'},
+        {
+          'title': 'The Rust Programming Language — Ownership',
+          'url':
+              'https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html'
+        },
         {'title': 'Tokio 공식 튜토리얼', 'url': 'https://tokio.rs/tokio/tutorial'},
-        {'title': 'Strangler Fig Application (Martin Fowler)', 'url': 'https://martinfowler.com/bliki/StranglerFigApplication.html'},
+        {
+          'title': 'Strangler Fig Application (Martin Fowler)',
+          'url': 'https://martinfowler.com/bliki/StranglerFigApplication.html'
+        },
       ],
       confidence: 0.91,
     ),
@@ -204,10 +209,15 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       age: const Duration(hours: 7),
       tldr:
           '금리 인하 국면에서 채권 듀레이션 확대, 배당 성장주, 달러 비중 조절이 주요 포인트로 제시됐습니다. 단, 개인 상황에 따른 판단이 필요하다고 강조했습니다.',
-      keyPoints: ['인하 초기에는 중기 채권이 유리', '배당 성장주는 방어와 성장을 동시에', '환율 변동성에 대비한 분할 접근'],
+      keyPoints: [
+        '인하 초기에는 중기 채권이 유리',
+        '배당 성장주는 방어와 성장을 동시에',
+        '환율 변동성에 대비한 분할 접근'
+      ],
       sections: [
         _sec('거시 환경 요약', '물가 둔화와 고용 완화가 동시에 나타나고 있습니다.'),
-        _sec('자산군별 시나리오', '- **채권**: 듀레이션 확대\n- **주식**: 퀄리티·배당 성장\n- **현금**: 일정 비중 유지'),
+        _sec('자산군별 시나리오',
+            '- **채권**: 듀레이션 확대\n- **주식**: 퀄리티·배당 성장\n- **현금**: 일정 비중 유지'),
       ],
       keywords: ['금리', '자산배분', '채권', '배당'],
     ),
@@ -221,12 +231,19 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       contentType: 'tutorial',
       age: const Duration(hours: 11),
       read: true,
-      tldr: '셰이더 컴파일 지터를 없애는 Impeller의 동작 원리와, 프로파일러로 병목을 찾아 위젯 리빌드와 레이어를 줄이는 방법을 단계별로 설명합니다.',
-      keyPoints: ['Impeller는 셰이더를 사전 컴파일해 지터를 제거', 'saveLayer 남용은 성능 저하의 주범', 'RepaintBoundary로 변경 영역 격리'],
+      tldr:
+          '셰이더 컴파일 지터를 없애는 Impeller의 동작 원리와, 프로파일러로 병목을 찾아 위젯 리빌드와 레이어를 줄이는 방법을 단계별로 설명합니다.',
+      keyPoints: [
+        'Impeller는 셰이더를 사전 컴파일해 지터를 제거',
+        'saveLayer 남용은 성능 저하의 주범',
+        'RepaintBoundary로 변경 영역 격리'
+      ],
       sections: [
         _sec('Impeller란?', 'Skia를 대체하는 새 렌더링 엔진으로, 빌드 시점에 셰이더를 준비합니다.'),
-        _sec('프로파일링 방법', '`flutter run --profile` 으로 실행하고 DevTools의 Performance 탭에서 프레임 차트를 확인합니다.'),
-        _sec('실전 팁', '- 큰 `Opacity` 대신 `AnimatedOpacity` 사용\n- 리스트는 `ListView.builder`\n- 이미지 `cacheWidth` 지정'),
+        _sec('프로파일링 방법',
+            '`flutter run --profile` 으로 실행하고 DevTools의 Performance 탭에서 프레임 차트를 확인합니다.'),
+        _sec('실전 팁',
+            '- 큰 `Opacity` 대신 `AnimatedOpacity` 사용\n- 리스트는 `ListView.builder`\n- 이미지 `cacheWidth` 지정'),
       ],
       keywords: ['Flutter', 'Impeller', '성능', 'DevTools'],
     ),
@@ -239,7 +256,8 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       durationSec: 3120,
       contentType: 'interview',
       age: const Duration(days: 1, hours: 2),
-      tldr: '창업자 3인이 말하는 초기 멤버 채용 기준. 기술 역량보다 "불확실성을 견디는 태도"와 문서화 습관을 더 중요하게 봤습니다.',
+      tldr:
+          '창업자 3인이 말하는 초기 멤버 채용 기준. 기술 역량보다 "불확실성을 견디는 태도"와 문서화 습관을 더 중요하게 봤습니다.',
       keyPoints: ['첫 10명은 문화를 만든다', '레퍼런스 체크는 필수', '과제보다 페어 세션이 정확하다'],
       sections: [
         _sec('채용 기준', '**주도성**, 소통, 학습 속도를 순서대로 봅니다.'),
@@ -256,15 +274,24 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       durationSec: 640,
       contentType: 'explainer',
       age: const Duration(days: 1, hours: 9),
-      tldr: '호킹 복사로 블랙홀이 증발하면 정보도 사라지는가? 아일랜드 공식과 페이지 곡선을 통해 최근 해법의 방향을 직관적으로 설명합니다.',
-      keyPoints: ['호킹 복사는 열적 스펙트럼', '정보 보존은 양자역학의 기본 원리', '페이지 곡선은 엔트로피가 다시 줄어드는 시점을 예측'],
+      tldr:
+          '호킹 복사로 블랙홀이 증발하면 정보도 사라지는가? 아일랜드 공식과 페이지 곡선을 통해 최근 해법의 방향을 직관적으로 설명합니다.',
+      keyPoints: [
+        '호킹 복사는 열적 스펙트럼',
+        '정보 보존은 양자역학의 기본 원리',
+        '페이지 곡선은 엔트로피가 다시 줄어드는 시점을 예측'
+      ],
       sections: [
         _sec('문제의 출발', '열적 복사에 정보가 담기지 않는다면 **유니터리성**이 깨집니다.'),
-        _sec('최근 진전', '아일랜드 공식은 복사 엔트로피 계산에 *양자 극단 표면*을 도입합니다.', enriched: true),
+        _sec('최근 진전', '아일랜드 공식은 복사 엔트로피 계산에 *양자 극단 표면*을 도입합니다.',
+            enriched: true),
       ],
       keywords: ['블랙홀', '호킹 복사', '정보 역설'],
       sources: [
-        {'title': 'Page curve — Wikipedia', 'url': 'https://en.wikipedia.org/wiki/Black_hole_information_paradox'},
+        {
+          'title': 'Page curve — Wikipedia',
+          'url': 'https://en.wikipedia.org/wiki/Black_hole_information_paradox'
+        },
       ],
     ),
     _summary(
@@ -278,11 +305,17 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       age: const Duration(days: 2, hours: 1),
       read: true,
       bookmarked: true,
-      tldr: '페이지 단위 B-Tree 저장 구조와 WAL 모드의 체크포인트 동작을 그림과 함께 설명합니다. 동시 읽기와 쓰기 성능 차이가 핵심입니다.',
-      keyPoints: ['테이블과 인덱스는 각각 B-Tree', 'WAL은 읽기를 막지 않는다', '체크포인트가 지연되면 WAL 파일이 커진다'],
+      tldr:
+          '페이지 단위 B-Tree 저장 구조와 WAL 모드의 체크포인트 동작을 그림과 함께 설명합니다. 동시 읽기와 쓰기 성능 차이가 핵심입니다.',
+      keyPoints: [
+        '테이블과 인덱스는 각각 B-Tree',
+        'WAL은 읽기를 막지 않는다',
+        '체크포인트가 지연되면 WAL 파일이 커진다'
+      ],
       sections: [
         _sec('파일 포맷', '파일은 고정 크기 **페이지**의 배열입니다. 기본 페이지 크기는 4096바이트입니다.'),
-        _sec('WAL 모드', '쓰기는 WAL 파일에 추가되고 읽기는 스냅샷을 봅니다.\n\n```sql\nPRAGMA journal_mode=WAL;\n```'),
+        _sec('WAL 모드',
+            '쓰기는 WAL 파일에 추가되고 읽기는 스냅샷을 봅니다.\n\n```sql\nPRAGMA journal_mode=WAL;\n```'),
       ],
       keywords: ['SQLite', 'B-Tree', 'WAL'],
     ),
@@ -296,8 +329,15 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       contentType: 'news',
       age: const Duration(days: 2, hours: 14),
       tldr: '신규 모델 공개, 오픈소스 에이전트 툴킷 업데이트, 규제 동향을 한 번에 정리한 주간 브리핑입니다.',
-      keyPoints: ['신규 모델은 긴 컨텍스트와 도구 호출 개선', '오픈소스 툴킷 2.0 공개', '규제 가이드라인 초안 발표'],
-      sections: [_sec('모델', '컨텍스트 길이와 비용이 모두 개선됐습니다.'), _sec('규제', '투명성 보고 의무가 핵심입니다.')],
+      keyPoints: [
+        '신규 모델은 긴 컨텍스트와 도구 호출 개선',
+        '오픈소스 툴킷 2.0 공개',
+        '규제 가이드라인 초안 발표'
+      ],
+      sections: [
+        _sec('모델', '컨텍스트 길이와 비용이 모두 개선됐습니다.'),
+        _sec('규제', '투명성 보고 의무가 핵심입니다.')
+      ],
       keywords: ['AI 뉴스', '모델', '규제'],
     ),
   ];

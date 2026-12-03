@@ -45,8 +45,7 @@ void main() {
       ..simulateConnectionFailure = true;
     await pumpApp(tester, backend: fake);
 
-    expect(find.text('Mac의 ytsum serve에 연결할 수 없습니다 (같은 Wi-Fi인지 확인)'),
-        findsOneWidget);
+    expect(find.text('서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.'), findsOneWidget);
     expect(find.text('다시 시도'), findsOneWidget);
 
     fake.simulateConnectionFailure = false;

@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../core/network/api_client.dart';
+import '../core/config/app_config.dart';
 import '../core/network/app_backend.dart';
 import '../core/network/fake/fake_data_source.dart';
-import '../core/network/local_api_data_source.dart';
+import '../core/network/supabase/supabase_data_source.dart';
+import '../features/auth/data/fake_auth_repository.dart';
+import '../features/auth/data/supabase_auth_repository.dart';
+import '../features/auth/domain/auth_repository.dart';
 import '../features/channels/data/datasources/channel_remote_data_source.dart';
 import '../features/channels/data/repositories/channel_repository_impl.dart';
 import '../features/channels/domain/repositories/channel_repository.dart';
@@ -13,7 +19,6 @@ import '../features/feed/domain/repositories/feed_repository.dart';
 import '../features/queue/data/datasources/queue_remote_data_source.dart';
 import '../features/queue/data/repositories/queue_repository_impl.dart';
 import '../features/queue/domain/repositories/queue_repository.dart';
-import '../features/settings/data/repositories/connection_tester_impl.dart';
 import '../features/settings/data/repositories/settings_repository_impl.dart';
 import '../features/settings/domain/entities/app_settings.dart';
 import '../features/settings/domain/repositories/settings_repository.dart';
@@ -39,9 +44,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await ref.read(settingsRepositoryProvider).save(next);
   }
 
-  Future<void> setServer({required String baseUrl, required String token}) =>
-      update(state.copyWith(baseUrl: baseUrl.trim(), token: token.trim()));
-
   Future<void> setUseFake(bool v) => update(state.copyWith(useFake: v));
 
   Future<void> setTheme(AppThemePreference v) =>
@@ -51,24 +53,49 @@ class SettingsNotifier extends Notifier<AppSettings> {
 final settingsProvider =
     NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
 
-/// 백엔드 데이터 소스 DI 지점.
-/// 현재: 가짜 / 로컬 API. 추후 SupabaseDataSource를 여기서 교체한다.
-final backendProvider = Provider<AppBackend>((ref) {
-  final useFake = ref.watch(settingsProvider.select((s) => s.useFake));
-  final baseUrl = ref.watch(settingsProvider.select((s) => s.baseUrl));
-  final token = ref.watch(settingsProvider.select((s) => s.token));
-  if (useFake) return FakeDataSource();
-  final dio = buildDio(baseUrl: baseUrl, token: token);
-  ref.onDispose(dio.close);
-  return LocalApiDataSource(dio);
+/// 인증 저장소. Supabase 설정이 없으면(데모/테스트) 가짜 저장소를 쓴다.
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  if (!AppConfig.isSupabaseConfigured) {
+    return FakeAuthRepository(signedIn: false);
+  }
+  return SupabaseAuthRepository(Supabase.instance.client.auth);
 });
 
-final summaryDataSourceProvider = Provider<SummaryRemoteDataSource>(
-    (ref) => ref.watch(backendProvider));
-final queueDataSourceProvider = Provider<QueueRemoteDataSource>(
-    (ref) => ref.watch(backendProvider));
-final channelDataSourceProvider = Provider<ChannelRemoteDataSource>(
-    (ref) => ref.watch(backendProvider));
+/// 현재 로그인 사용자 (세션 변화를 구독). 로그아웃 상태면 null.
+class AuthUserNotifier extends Notifier<AppUser?> {
+  @override
+  AppUser? build() {
+    final repo = ref.watch(authRepositoryProvider);
+    final sub = repo.changes.listen((u) => state = u);
+    ref.onDispose(sub.cancel);
+    return repo.currentUser;
+  }
+}
+
+final authUserProvider =
+    NotifierProvider<AuthUserNotifier, AppUser?>(AuthUserNotifier.new);
+
+/// 라우터가 보는 로그인 여부. 가짜 데이터 모드(데모)는 로그인 없이 통과한다.
+final isLoggedInProvider = Provider<bool>((ref) {
+  final useFake = ref.watch(settingsProvider.select((s) => s.useFake));
+  return useFake || ref.watch(authUserProvider) != null;
+});
+
+/// 백엔드 데이터 소스 DI 지점: 가짜(데모/테스트) 또는 Supabase.
+final backendProvider = Provider<AppBackend>((ref) {
+  final useFake = ref.watch(settingsProvider.select((s) => s.useFake));
+  if (useFake) return FakeDataSource();
+  // 사용자가 바뀌면(로그아웃/재로그인) 백엔드와 그 위의 캐시 상태를 모두 새로 만든다.
+  ref.watch(authUserProvider.select((u) => u?.id));
+  return SupabaseDataSource(Supabase.instance.client);
+});
+
+final summaryDataSourceProvider =
+    Provider<SummaryRemoteDataSource>((ref) => ref.watch(backendProvider));
+final queueDataSourceProvider =
+    Provider<QueueRemoteDataSource>((ref) => ref.watch(backendProvider));
+final channelDataSourceProvider =
+    Provider<ChannelRemoteDataSource>((ref) => ref.watch(backendProvider));
 
 final feedRepositoryProvider = Provider<FeedRepository>(
     (ref) => FeedRepositoryImpl(ref.watch(summaryDataSourceProvider)));
@@ -78,8 +105,3 @@ final queueRepositoryProvider = Provider<QueueRepository>(
     (ref) => QueueRepositoryImpl(ref.watch(queueDataSourceProvider)));
 final channelRepositoryProvider = Provider<ChannelRepository>(
     (ref) => ChannelRepositoryImpl(ref.watch(channelDataSourceProvider)));
-
-final connectionTesterProvider = Provider<ConnectionTester>((ref) =>
-    ref.watch(settingsProvider.select((s) => s.useFake))
-        ? const FakeConnectionTester()
-        : const ConnectionTesterImpl());

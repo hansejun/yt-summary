@@ -1,13 +1,9 @@
 """Repository와 파이프라인 테스트 (외부 호출은 모두 가짜)."""
 
-from contextlib import closing
-
 import pytest
 
 from ytsum import pipeline
 from ytsum.cache import VideoCache
-from ytsum.db.repository import SqliteRepository
-from ytsum.db.sqlite import connect
 from ytsum.summarize.claude import ClaudeError, UsageLimitError
 from ytsum.summarize.enrich import Enrichment
 from ytsum.summarize.models import SummaryResult
@@ -30,12 +26,6 @@ RESULT = SummaryResult.model_validate(
 META = VideoMetadata(
     video_id=VID, title="제목", channel_id="UCx", channel_title="채널", duration_sec=60
 )
-
-
-@pytest.fixture
-def repo(tmp_path):
-    with closing(connect(tmp_path / "t.db")) as conn:
-        yield SqliteRepository(conn)
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +51,7 @@ def test_요약_저장과_조회(repo):
     assert rec.sections == [{"title": "t", "body": "본문", "enriched": False}]
     assert rec.model == "m" and rec.processing_sec == 3 and rec.is_bookmarked is False
     # 재저장해도 북마크는 유지
-    repo.conn.execute("UPDATE summaries SET is_bookmarked = 1")
+    repo.conn.execute("UPDATE summaries SET is_bookmarked = true")
     repo.save_summary(vid, RESULT, model="m2", processing_sec=4)
     rec = repo.get_summary_by_youtube_id(VID)
     assert rec.is_bookmarked is True and rec.model == "m2"
@@ -69,9 +59,7 @@ def test_요약_저장과_조회(repo):
 
 def test_채널_조회(repo):
     assert repo.find_channel_by_youtube_id("UCx") is None
-    repo.conn.execute(
-        "INSERT INTO channels (id, youtube_channel_id, title) VALUES ('c1','UCx','채널')"
-    )
+    repo.conn.execute("INSERT INTO channels (youtube_channel_id, title) VALUES ('UCx','채널')")
     assert repo.find_channel_by_youtube_id("UCx").title == "채널"
 
 

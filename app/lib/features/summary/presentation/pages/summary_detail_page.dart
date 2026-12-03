@@ -121,7 +121,8 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
     final meta = <String>[
       if (d.channelTitle != null) d.channelTitle!,
       if (d.publishedAt != null) formatRelative(d.publishedAt),
-      if (formatDuration(d.durationSec).isNotEmpty) formatDuration(d.durationSec),
+      if (formatDuration(d.durationSec).isNotEmpty)
+        formatDuration(d.durationSec),
     ];
 
     return ListView(
@@ -136,7 +137,8 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
               Positioned(
                 left: 10,
                 top: 10,
-                child: StatusChip(label: 'LIVE 다시보기', color: c.danger, dot: true),
+                child:
+                    StatusChip(label: 'LIVE 다시보기', color: c.danger, dot: true),
               ),
           ],
         ),
@@ -164,8 +166,7 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                 children: [
                   Icon(Icons.auto_awesome_rounded, size: 15, color: c.accent),
                   const SizedBox(width: 6),
-                  Text('TL;DR',
-                      style: t.overline.copyWith(color: c.accent)),
+                  Text('TL;DR', style: t.overline.copyWith(color: c.accent)),
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -183,7 +184,8 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                 for (var i = 0; i < d.keyPoints.length; i++)
                   Padding(
                     padding: EdgeInsets.only(
-                        bottom: i == d.keyPoints.length - 1 ? 0 : AppSpacing.md),
+                        bottom:
+                            i == d.keyPoints.length - 1 ? 0 : AppSpacing.md),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -242,7 +244,8 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
               }),
               onLink: _open,
             ),
-            if (i != d.sections.length - 1) const SizedBox(height: AppSpacing.sm),
+            if (i != d.sections.length - 1)
+              const SizedBox(height: AppSpacing.sm),
           ],
         ],
 
@@ -298,7 +301,8 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                       ],
                     ),
                   ),
-                  Icon(Icons.north_east_rounded, size: 16, color: c.textTertiary),
+                  Icon(Icons.north_east_rounded,
+                      size: 16, color: c.textTertiary),
                 ],
               ),
             ),
@@ -412,11 +416,11 @@ class _SectionCard extends StatelessWidget {
       blockquoteDecoration: BoxDecoration(
         border: Border(left: BorderSide(color: c.accent, width: 3)),
       ),
-      tableBorder: TableBorder.all(color: c.border, borderRadius: BorderRadius.circular(6)),
+      tableBorder: TableBorder.all(
+          color: c.border, borderRadius: BorderRadius.circular(6)),
       tableHead: body.copyWith(fontWeight: FontWeight.w700),
       tableBody: body,
-      tableCellsPadding:
-          const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       blockSpacing: AppSpacing.sm,
     );
   }
@@ -432,7 +436,8 @@ class _DetailSkeleton extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       children: const [
         AspectRatio(
-            aspectRatio: 16 / 9, child: SkeletonBox(height: double.infinity, radius: 16)),
+            aspectRatio: 16 / 9,
+            child: SkeletonBox(height: double.infinity, radius: 16)),
         SizedBox(height: AppSpacing.lg),
         SkeletonBox(height: 20),
         SizedBox(height: 8),

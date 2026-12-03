@@ -32,7 +32,8 @@ void main() {
       final a = parseYoutubeUrl('https://www.youtube.com/@fireship')!;
       expect(a.isChannel, isTrue);
       expect(a.channelRef, '@fireship');
-      final b = parseYoutubeUrl('https://www.youtube.com/channel/UCsBjURrPoezykLs9EqgamOA')!;
+      final b = parseYoutubeUrl(
+          'https://www.youtube.com/channel/UCsBjURrPoezykLs9EqgamOA')!;
       expect(b.channelRef, 'UCsBjURrPoezykLs9EqgamOA');
     });
 
@@ -53,10 +54,15 @@ void main() {
 
     test('formatRelative', () {
       final now = DateTime.utc(2026, 12, 3, 12);
-      expect(formatRelative(now.subtract(const Duration(seconds: 10)), now: now), '방금 전');
-      expect(formatRelative(now.subtract(const Duration(minutes: 5)), now: now), '5분 전');
-      expect(formatRelative(now.subtract(const Duration(hours: 3)), now: now), '3시간 전');
-      expect(formatRelative(now.subtract(const Duration(days: 2)), now: now), '2일 전');
+      expect(
+          formatRelative(now.subtract(const Duration(seconds: 10)), now: now),
+          '방금 전');
+      expect(formatRelative(now.subtract(const Duration(minutes: 5)), now: now),
+          '5분 전');
+      expect(formatRelative(now.subtract(const Duration(hours: 3)), now: now),
+          '3시간 전');
+      expect(formatRelative(now.subtract(const Duration(days: 2)), now: now),
+          '2일 전');
     });
   });
 }

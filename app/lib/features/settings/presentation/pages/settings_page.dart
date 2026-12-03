@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/design_system/tokens.dart';
 import '../../../../core/design_system/widgets.dart';
+import '../../../../core/error/failure.dart';
 import '../../domain/entities/app_settings.dart';
 
-/// 서버 주소·토큰, 연결 테스트, 가짜 모드, 테마.
+/// 계정(로그아웃), 공유 확장 안내, 가짜 모드, 테마.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -16,65 +19,51 @@ class SettingsPage extends ConsumerStatefulWidget {
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  late final TextEditingController _url;
-  late final TextEditingController _token;
-  bool _obscure = true;
-  bool _testing = false;
-  ConnectionTestResultView? _result;
+  bool _signingOut = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final s = ref.read(settingsProvider);
-    _url = TextEditingController(text: s.baseUrl);
-    _token = TextEditingController(text: s.token);
-  }
-
-  @override
-  void dispose() {
-    _url.dispose();
-    _token.dispose();
-    super.dispose();
-  }
-
-  bool get _dirty {
-    final s = ref.read(settingsProvider);
-    return _url.text.trim() != s.baseUrl || _token.text.trim() != s.token;
-  }
-
-  Future<void> _save() async {
-    await ref
-        .read(settingsProvider.notifier)
-        .setServer(baseUrl: _url.text, token: _token.text);
-    AppHaptics.light();
-    if (mounted) {
-      FocusScope.of(context).unfocus();
-      setState(() {});
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('저장했어요')));
+  Future<void> _logout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('로그아웃할까요?'),
+        content: const Text('다시 로그인하려면 이메일로 링크를 받아야 해요.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('취소')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('로그아웃')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _signingOut = true);
+    try {
+      await ref.read(authRepositoryProvider).signOut();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(toFailure(e).message)));
+      }
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
     }
   }
 
-  Future<void> _test() async {
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _testing = true;
-      _result = null;
-    });
-    final r = await ref
-        .read(connectionTesterProvider)
-        .test(baseUrl: _url.text, token: _token.text);
-    if (!mounted) return;
-    AppHaptics.selection();
-    setState(() {
-      _testing = false;
-      _result = ConnectionTestResultView(r.ok, r.message);
-    });
+  Future<void> _copyIntake() async {
+    await Clipboard.setData(ClipboardData(text: AppConfig.intakeUrl));
+    AppHaptics.light();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('주소를 복사했어요')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    final user = ref.watch(authUserProvider);
     final c = context.colors;
     final t = context.text;
 
@@ -88,79 +77,64 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.xxl),
               children: [
-                const SectionLabel('서버'),
+                const SectionLabel('계정'),
+                AppCard(
+                  child: Row(
+                    children: [
+                      Icon(Icons.account_circle_outlined,
+                          size: 22, color: c.accent),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                user?.email ??
+                                    (settings.useFake ? '데모 모드' : '로그인 안 됨'),
+                                key: const Key('account_email'),
+                                style: t.heading.copyWith(fontSize: 15)),
+                            const SizedBox(height: 2),
+                            Text('이메일 링크로 로그인됨', style: t.caption),
+                          ],
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed:
+                            (_signingOut || user == null) ? null : _logout,
+                        child: const Text('로그아웃'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                const SectionLabel('공유 확장 설정'),
                 AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('서버 주소', style: t.label),
+                      Text('인테이크 주소', style: t.label),
                       const SizedBox(height: AppSpacing.sm),
-                      TextField(
-                        controller: _url,
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                            hintText: 'http://127.0.0.1:8787'),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        '시뮬레이터: http://127.0.0.1:8787\n실기기: http://<Mac 이름>.local:8787',
-                        style: t.caption,
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      Text('API 토큰', style: t.label),
-                      const SizedBox(height: AppSpacing.sm),
-                      TextField(
-                        controller: _token,
-                        obscureText: _obscure,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          hintText: '~/.ytsum/config.json의 api_token',
-                          suffixIcon: IconButton(
-                            onPressed: () =>
-                                setState(() => _obscure = !_obscure),
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              size: 20,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
                       Row(
                         children: [
                           Expanded(
-                            child: OutlinedButton(
-                              onPressed: _testing ? null : _test,
-                              child: _testing
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2))
-                                  : const Text('연결 테스트'),
-                            ),
+                            child: SelectableText(AppConfig.intakeUrl,
+                                key: const Key('intake_url'),
+                                style: t.caption.copyWith(color: c.text)),
                           ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: _dirty ? _save : null,
-                              child: const Text('저장'),
-                            ),
+                          IconButton(
+                            tooltip: '주소 복사',
+                            onPressed: _copyIntake,
+                            icon: Icon(Icons.copy_rounded,
+                                size: 20, color: c.textSecondary),
                           ),
                         ],
                       ),
-                      if (_result != null) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        _ResultBanner(result: _result!),
-                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      Text('YouTube 공유 시트의 YT Summary 확장 설정에 위 주소와 토큰을 입력하세요.',
+                          style: t.caption),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text('토큰은 Mac에서 `ytsum intake-token --copy`',
+                          style: t.caption),
                     ],
                   ),
                 ),
@@ -175,10 +149,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('가짜 데이터 모드', style: t.heading.copyWith(fontSize: 15)),
+                            Text('가짜 데이터 모드',
+                                style: t.heading.copyWith(fontSize: 15)),
                             const SizedBox(height: 2),
-                            Text('서버 없이 샘플 데이터로 앱을 시연합니다.',
-                                style: t.caption),
+                            Text('로그인 없이 샘플 데이터로 앱을 시연합니다.', style: t.caption),
                           ],
                         ),
                       ),
@@ -201,11 +175,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       showSelectedIcon: false,
                       segments: const [
                         ButtonSegment(
-                            value: AppThemePreference.system, label: Text('시스템')),
+                            value: AppThemePreference.system,
+                            label: Text('시스템')),
                         ButtonSegment(
                             value: AppThemePreference.dark, label: Text('다크')),
                         ButtonSegment(
-                            value: AppThemePreference.light, label: Text('라이트')),
+                            value: AppThemePreference.light,
+                            label: Text('라이트')),
                       ],
                       selected: {settings.theme},
                       onSelectionChanged: (s) {
@@ -241,53 +217,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 Center(
-                  child: Text('YT Summary 0.1.0 · API 계약 v1', style: t.caption),
+                  child: Text('YT Summary 0.2.0 · Supabase', style: t.caption),
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 연결 테스트 결과 표시용 값.
-class ConnectionTestResultView {
-  const ConnectionTestResultView(this.ok, this.message);
-  final bool ok;
-  final String message;
-}
-
-class _ResultBanner extends StatelessWidget {
-  const _ResultBanner({required this.result});
-  final ConnectionTestResultView result;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final color = result.ok ? c.success : c.danger;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-              result.ok
-                  ? Icons.check_circle_outline_rounded
-                  : Icons.error_outline_rounded,
-              size: 18,
-              color: color),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-              child: Text(result.message,
-                  style: context.text.bodySecondary
-                      .copyWith(color: c.text, fontSize: 13.5))),
         ],
       ),
     );

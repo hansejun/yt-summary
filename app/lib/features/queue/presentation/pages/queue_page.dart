@@ -104,8 +104,7 @@ class _QueueList extends ConsumerWidget {
               child: const Text('유지')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('예약 취소',
-                style: TextStyle(color: ctx.colors.danger)),
+            child: Text('예약 취소', style: TextStyle(color: ctx.colors.danger)),
           ),
         ],
       ),
@@ -133,7 +132,9 @@ class _QueueList extends ConsumerWidget {
           child: Row(
             children: [
               Icon(
-                pending > 0 ? Icons.schedule_send_rounded : Icons.check_circle_outline_rounded,
+                pending > 0
+                    ? Icons.schedule_send_rounded
+                    : Icons.check_circle_outline_rounded,
                 size: 20,
                 color: pending > 0 ? c.accent : c.textTertiary,
               ),
@@ -261,7 +262,8 @@ class _QueueTile extends StatelessWidget {
                     Text(formatRelative(item.createdAt), style: t.caption),
                   ],
                 ),
-                if (item.status == QueueStatus.failed && item.error != null) ...[
+                if (item.status == QueueStatus.failed &&
+                    item.error != null) ...[
                   const SizedBox(height: 6),
                   Text(item.error!,
                       style: t.caption.copyWith(color: c.danger, height: 1.4)),
@@ -300,7 +302,9 @@ class _QueueTile extends StatelessWidget {
             const SizedBox(width: 6),
             Text('예약 취소',
                 style: TextStyle(
-                    color: c.danger, fontWeight: FontWeight.w600, fontSize: 13)),
+                    color: c.danger,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13)),
           ],
         ),
       ),

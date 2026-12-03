@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yt_summary/app/app.dart';
 import 'package:yt_summary/app/di.dart';
+import 'package:yt_summary/features/auth/data/fake_auth_repository.dart';
 import 'package:yt_summary/core/design_system/widgets.dart';
 import 'package:yt_summary/core/network/app_backend.dart';
 import 'package:yt_summary/core/network/fake/fake_data_source.dart';
@@ -16,6 +17,7 @@ Future<ProviderContainer> pumpApp(
   WidgetTester tester, {
   String location = '/feed',
   AppBackend? backend,
+  FakeAuthRepository? auth,
 }) async {
   ThumbnailImage.disableNetworkImages = true;
   SharedPreferences.setMockInitialValues({});
@@ -27,6 +29,7 @@ Future<ProviderContainer> pumpApp(
   final container = ProviderContainer(overrides: [
     sharedPreferencesProvider.overrideWithValue(prefs),
     backendProvider.overrideWithValue(backend ?? newFake()),
+    authRepositoryProvider.overrideWithValue(auth ?? FakeAuthRepository()),
   ]);
   addTearDown(container.dispose);
 

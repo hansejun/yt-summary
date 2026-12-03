@@ -1,4 +1,4 @@
-"""대기열 등록 서비스. `ytsum add`와 API의 `POST /queue`가 같이 쓴다 (docs/api.md 규칙 그대로).
+"""대기열 등록 서비스. `ytsum add`가 쓴다 (Edge Function intake와 같은 규칙).
 
 규칙 요약
 - 입력 텍스트에서 첫 번째 YouTube URL을 찾는다 (공유 문구 전체가 와도 됨). 없으면 NoYoutubeUrlError.
@@ -8,12 +8,11 @@
 - 미리보기(oEmbed, 5초 제한)는 실패해도 등록을 막지 않는다.
 """
 
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from ytsum.db.models import QueueItem, ShareKind
+from ytsum.db.models import DuplicateShareRequestError, QueueItem, ShareKind
 from ytsum.db.repository import Repository
 from ytsum.youtube.oembed import OembedPreview, fetch_oembed_preview
 from ytsum.youtube.url import ParsedYoutubeUrl, find_youtube_url
@@ -22,7 +21,7 @@ EnqueueOutcome = Literal["queued", "already_queued", "already_summarized"]
 
 
 class QueueError(Exception):
-    """등록할 수 없는 입력. API에서는 422 invalid_request로 매핑한다 (메시지는 한국어)."""
+    """등록할 수 없는 입력. 메시지는 한국어."""
 
 
 class NoYoutubeUrlError(QueueError):
@@ -89,7 +88,7 @@ def _enqueue_summarize(
             title=(pv.title if pv else None) or (existing.title if existing else None),
             thumbnail_url=pv.thumbnail_url if pv else None,
         )
-    except sqlite3.IntegrityError:  # 동시에 같은 영상이 들어온 경쟁 상태 (부분 unique 인덱스)
+    except DuplicateShareRequestError:  # 동시에 같은 영상이 들어온 경쟁 상태 (부분 unique 인덱스)
         active = repo.find_active_share_request(kind="summarize", youtube_video_id=video_id)
         return EnqueueResult("already_queued", item=active, message="이미 예약된 영상입니다")
     return EnqueueResult("queued", item=item, message="요약 예약을 등록했습니다")

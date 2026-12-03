@@ -15,7 +15,8 @@ class FeedPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(feedChannelFilterProvider);
-    final channels = ref.watch(channelsControllerProvider).valueOrNull ?? const [];
+    final channels =
+        ref.watch(channelsControllerProvider).valueOrNull ?? const [];
     final c = context.colors;
 
     return SafeArea(

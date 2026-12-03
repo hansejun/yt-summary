@@ -1,4 +1,4 @@
-"""저장소가 돌려주는 pydantic 모델. L4 API 응답(docs/api.md)에 그대로 쓸 수 있는 필드명을 따른다."""
+"""저장소가 돌려주는 pydantic 모델. 앱 조회 뷰(summary_feed 등)와 같은 필드명을 따른다. 시각은 ISO 8601 UTC 문자열."""
 
 from typing import Any, Literal
 
@@ -129,4 +129,8 @@ class QueueItem(BaseModel):
 
 
 class InvalidCursorError(ValueError):
-    """cursor 문자열이 잘못됐을 때 (API에서 422로 매핑)."""
+    """cursor 문자열이 잘못됐을 때."""
+
+
+class DuplicateShareRequestError(Exception):
+    """같은 영상의 진행 중(pending/processing) 요약 예약이 이미 있을 때 (부분 unique 인덱스 위반)."""

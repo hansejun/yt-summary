@@ -1,0 +1,52 @@
+-- RLS 동작 확인 (로컬 스텁 환경). 실패하면 예외로 중단된다.
+\set ON_ERROR_STOP 1
+insert into auth.users values ('00000000-0000-0000-0000-00000000000a', 'owner@test'), ('00000000-0000-0000-0000-00000000000b', 'other@test');
+insert into public.app_owner (user_id) values ('00000000-0000-0000-0000-00000000000a');
+insert into public.channels (id, youtube_channel_id, title) values ('10000000-0000-0000-0000-000000000001', 'UCx', '채널');
+insert into public.videos (id, channel_id, youtube_video_id, title, channel_title, source, status)
+  values ('20000000-0000-0000-0000-000000000001', null, 'vid1', '영상', '메타채널', 'share', 'done'),
+         ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'vid2', '영상2', null, 'rss', 'done');
+insert into public.summaries (video_id, tldr, keywords) values ('20000000-0000-0000-0000-000000000001', '요약', '["a"]'), ('20000000-0000-0000-0000-000000000002', '요약2', '[]');
+insert into public.share_requests (kind, url, status) values ('summarize', 'https://youtu.be/x', 'pending'), ('summarize', 'https://youtu.be/y', 'done');
+
+create or replace function pg_temp.check(cond boolean, msg text) returns void language plpgsql as
+$$ begin if not cond then raise exception 'FAIL: %', msg; end if; raise notice 'ok: %', msg; end $$;
+
+-- 소유자
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.check((select count(*) from public.summary_feed) = 2, '소유자는 피드 2건');
+select pg_temp.check((select channel_title from public.summary_feed where youtube_video_id='vid1') = '메타채널', '비구독 영상은 메타 채널명');
+select pg_temp.check((select channel_title from public.summary_feed where youtube_video_id='vid2') = '채널', '구독 영상은 채널명');
+select pg_temp.check((select summary_count from public.channel_list) = 1, '채널 요약 수 1');
+update public.summaries set is_bookmarked = true where video_id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.check((select is_bookmarked from public.summary_feed where youtube_video_id='vid1'), '북마크 수정 가능');
+delete from public.share_requests;  -- pending만 삭제되어야 함
+select pg_temp.check((select count(*) from public.share_requests) = 1, 'pending만 취소됨');
+select pg_temp.check((select count(*) from public.transcripts) = 0, '자막 조회 0 (정책 없음)');
+reset role;
+
+-- 소유자도 tldr 수정 불가
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+do $$ begin
+  begin update public.summaries set tldr = 'x'; raise exception 'FAIL: tldr 수정이 허용됨';
+  exception when insufficient_privilege then raise notice 'ok: tldr 수정 거부'; end;
+  begin insert into public.share_requests (kind, url) values ('summarize', 'u'); raise exception 'FAIL: 앱 insert 허용됨';
+  exception when insufficient_privilege then raise notice 'ok: 앱 대기열 insert 거부'; end;
+end $$;
+reset role;
+
+-- 소유자가 아닌 로그인 사용자
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select pg_temp.check((select count(*) from public.summary_feed) = 0, '비소유자 피드 0');
+select pg_temp.check((select count(*) from public.channel_list) = 0, '비소유자 채널 0');
+update public.summaries set is_read = true;
+reset role;
+select pg_temp.check((select count(*) from public.summaries where is_read) = 0, '비소유자 수정 무효');
+
+-- 익명
+set role anon;
+do $$ begin
+  begin perform 1 from public.summary_feed; raise exception 'FAIL: anon 조회 허용됨';
+  exception when insufficient_privilege then raise notice 'ok: anon 조회 거부'; end;
+end $$;
+reset role;

@@ -182,10 +182,10 @@ struct ShareView: View {
     // MARK: 설정 폼
     private var settingsForm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("서버 설정").font(.system(size: 15, weight: .semibold)).foregroundColor(DS.textPrimary)
-            field("서버 주소", text: $vm.serverField, secure: false)
-            field("토큰", text: $vm.tokenField, secure: true)
-            Text("Mac의 ~/.ytsum/config.json 의 api_token 값을 입력하세요.")
+            Text("인테이크 설정").font(.system(size: 15, weight: .semibold)).foregroundColor(DS.textPrimary)
+            field("인테이크 주소", text: $vm.serverField, secure: false)
+            field("인테이크 토큰", text: $vm.tokenField, secure: true)
+            Text("Mac에서 `ytsum intake-token --copy`로 복사한 값을 붙여넣으세요")
                 .font(.system(size: 12)).foregroundColor(DS.textSecondary)
             Button { vm.saveSettings() } label: {
                 Text("저장").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)

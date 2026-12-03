@@ -1,4 +1,4 @@
-// ShareCore.swift 라이브 테스트: 실제 요청 빌더 + URLSession + 응답 매핑을 실서버에 대해 검증
+// ShareCore.swift 라이브 테스트: 실제 요청 빌더 + URLSession + 응답 매핑을 배포된 intake 함수에 대해 검증
 // 실행: ios/ShareExtension/Tests/live.sh
 import Foundation
 
@@ -11,8 +11,8 @@ func check(_ cond: Bool, _ name: String, _ detail: String = "") {
 let cfgURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".ytsum/config.json")
 guard let cfgData = try? Data(contentsOf: cfgURL),
       let cfgJSON = (try? JSONSerialization.jsonObject(with: cfgData)) as? [String: Any],
-      let token = cfgJSON["api_token"] as? String else {
-    print("FAIL ~/.ytsum/config.json의 api_token을 읽을 수 없음"); exit(1)
+      let token = cfgJSON["intake_token"] as? String else {
+    print("FAIL ~/.ytsum/config.json의 intake_token을 읽을 수 없음"); exit(1)
 }
 
 /// 실제 요청 빌더 + URLSession + 매핑을 거쳐 결과를 얻는다.
@@ -28,13 +28,13 @@ func post(server: String, token: String, text: String, kind: QueueKind = .summar
     }
 }
 
-let live = "http://127.0.0.1:8787"
+let live = ServerConfig.defaultServer
 let videoURL = "https://youtu.be/XEzRZ35urlk"
 
 func run() async {
-    // 1) 이미 큐에 있는 영상 → "이미 예약된 영상입니다"
-    let dup = await post(server: live, token: token, text: videoURL)
-    check(dup.message == "이미 예약된 영상입니다" && dup.status == .info, "중복 등록 매핑", "got: \(dup.message)")
+    // 1) 영상 URL이 없는 텍스트 → 422 서버 메시지 (DB에 행을 만들지 않는 검증)
+    let noURL = await post(server: live, token: token, text: "링크 없음")
+    check(noURL.status == .failure && !noURL.retryable && noURL.message == "YouTube URL을 찾을 수 없습니다", "URL 없음 422 매핑", "got: \(noURL.message)")
 
     // 2) 잘못된 토큰
     let bad = await post(server: live, token: "wrong-token", text: videoURL)

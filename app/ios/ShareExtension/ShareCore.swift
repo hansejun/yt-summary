@@ -72,35 +72,51 @@ enum YouTubeLinkParser {
 
 // MARK: - 설정
 
+/// 인테이크(Supabase Edge Function) 주소와 토큰.
+/// 필드명은 기존 호환을 위해 server를 유지한다.
 struct ServerConfig: Equatable {
-    static let defaultServer = "http://127.0.0.1:8787"
+    static let defaultServer = "https://zlfchatydncgmnfvbule.supabase.co/functions/v1/intake"
     var server: String
     var token: String
 
     var isComplete: Bool { baseURL != nil && !token.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// 스킴이 없으면 http://를 붙이고 끝의 '/'를 제거한 서버 주소
+    /// 인테이크 URL. 스킴이 없으면 https://를 붙이고 끝의 '/'를 제거한다 (경로를 덧붙이지 않는다).
     var baseURL: URL? {
         var s = server.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
-        if !s.lowercased().hasPrefix("http://") && !s.lowercased().hasPrefix("https://") { s = "http://" + s }
+        if !s.lowercased().hasPrefix("http://") && !s.lowercased().hasPrefix("https://") { s = "https://" + s }
         while s.hasSuffix("/") { s.removeLast() }
         guard let url = URL(string: s), url.host != nil else { return nil }
         return url
+    }
+
+    /// 예전 Mac 로컬 서버(:8787) 주소인지 — 마이그레이션 판단용
+    static func isLegacyLocalServer(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return t.hasSuffix(":8787") || t.contains(":8787/")
     }
 }
 
 /// 익스텐션 자체 UserDefaults에 설정을 저장한다 (App Group 불필요).
 struct ConfigStore {
     private let defaults: UserDefaults
-    private let serverKey = "ytsum.server"
-    private let tokenKey = "ytsum.token"
+    // 새 키: 예전 값(ytsum.server / ytsum.token)과 분리해 옛 로컬 서버 토큰이 섞이지 않게 한다
+    private let serverKey = "ytsum.intake.url"
+    private let tokenKey = "ytsum.intake.token"
+    private let legacyServerKey = "ytsum.server"
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     func load() -> ServerConfig {
-        ServerConfig(server: defaults.string(forKey: serverKey) ?? ServerConfig.defaultServer,
-                     token: defaults.string(forKey: tokenKey) ?? "")
+        var server = defaults.string(forKey: serverKey)
+        if server == nil, let legacy = defaults.string(forKey: legacyServerKey),
+           !ServerConfig.isLegacyLocalServer(legacy) {
+            server = legacy  // 로컬 서버가 아닌 예전 값만 이어받는다
+        }
+        if let s = server, ServerConfig.isLegacyLocalServer(s) { server = nil }
+        return ServerConfig(server: server ?? ServerConfig.defaultServer,
+                            token: defaults.string(forKey: tokenKey) ?? "")
     }
 
     func save(_ config: ServerConfig) {
@@ -119,10 +135,10 @@ enum QueueKind: String {
 enum QueueClient {
     static let timeout: TimeInterval = 10
 
-    /// POST /queue 요청 생성. 서버 주소가 잘못되면 nil.
+    /// 인테이크 POST 요청 생성 (설정 주소로 직접 전송, 경로를 덧붙이지 않는다). 주소가 잘못되면 nil.
     static func makeRequest(config: ServerConfig, sharedText: String, kind: QueueKind) -> URLRequest? {
-        guard let base = config.baseURL else { return nil }
-        var req = URLRequest(url: base.appendingPathComponent("queue"), timeoutInterval: timeout)
+        guard let url = config.baseURL else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("Bearer \(config.token.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
         req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -131,7 +147,7 @@ enum QueueClient {
         return req
     }
 
-    static let networkErrorMessage = "Mac의 ytsum serve에 연결할 수 없습니다 (같은 Wi-Fi인지 확인)"
+    static let networkErrorMessage = "서버에 연결할 수 없습니다 (인터넷 연결 확인)"
 }
 
 /// 화면에 보여줄 처리 결과

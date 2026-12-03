@@ -7,6 +7,10 @@ import '../features/settings/domain/entities/app_settings.dart';
 import 'di.dart';
 import 'router.dart';
 
+class _RefreshNotifier extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
 /// 앱 루트.
 class YtSummaryApp extends ConsumerStatefulWidget {
   const YtSummaryApp({super.key, this.initialLocation = '/feed'});
@@ -18,17 +22,27 @@ class YtSummaryApp extends ConsumerStatefulWidget {
 }
 
 class _YtSummaryAppState extends ConsumerState<YtSummaryApp> {
-  late final GoRouter _router =
-      buildRouter(initialLocation: widget.initialLocation);
+  /// 로그인 상태가 바뀔 때 라우터 redirect를 다시 평가시키는 신호.
+  final _authRefresh = _RefreshNotifier();
+
+  late final GoRouter _router = buildRouter(
+    initialLocation: widget.initialLocation,
+    isLoggedIn: () => ref.read(isLoggedInProvider),
+    refreshListenable: _authRefresh,
+  );
 
   @override
   void dispose() {
     _router.dispose();
+    _authRefresh.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(isLoggedInProvider, (_, __) {
+      _authRefresh.ping();
+    });
     final theme = ref.watch(settingsProvider.select((s) => s.theme));
     return MaterialApp.router(
       title: 'YT Summary',

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/design_system/tokens.dart';
+import '../features/auth/presentation/pages/login_page.dart';
 import '../features/bookmarks/presentation/pages/bookmarks_page.dart';
 import '../features/channels/presentation/pages/channels_page.dart';
 import '../features/feed/presentation/pages/feed_page.dart';
@@ -16,10 +17,36 @@ import '../features/summary/presentation/pages/summary_detail_page.dart';
 final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 /// go_router 설정. 하단 탭 4개(피드/대기열/북마크/설정) + 루트 스택(상세, 채널 관리).
-GoRouter buildRouter({String initialLocation = '/feed'}) => GoRouter(
+///
+/// [isLoggedIn]이 false면 항상 `/login`으로 보내고, 로그인 상태에서 `/login`이면 피드로 보낸다.
+/// 로그인 메일 링크(`com.hansejun.ytsummary://login-callback?...`)가 라우트로 들어와도
+/// 세션 처리는 supabase_flutter가 하므로 여기서는 화면만 정리한다.
+GoRouter buildRouter({
+  String initialLocation = '/feed',
+  required bool Function() isLoggedIn,
+  Listenable? refreshListenable,
+}) =>
+    GoRouter(
       navigatorKey: _rootKey,
       initialLocation: initialLocation,
+      refreshListenable: refreshListenable,
+      redirect: (context, state) {
+        final loggedIn = isLoggedIn();
+        final uri = state.uri;
+        final isAuthCallback = uri.toString().contains('login-callback');
+        final atLogin = uri.path == '/login';
+        if (isAuthCallback) return loggedIn ? '/feed' : '/login';
+        if (!loggedIn) return atLogin ? null : '/login';
+        if (atLogin) return '/feed';
+        return null;
+      },
+      onException: (context, state, router) =>
+          router.go(isLoggedIn() ? '/feed' : '/login'),
       routes: [
+        GoRoute(
+          path: '/login',
+          builder: (_, __) => const LoginPage(),
+        ),
         StatefulShellRoute.indexedStack(
           builder: (context, state, shell) => _Shell(shell: shell),
           branches: [

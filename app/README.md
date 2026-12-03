@@ -1,16 +1,35 @@
-# yt_summary
+# YT Summary 앱 (Flutter, iOS)
 
-A new Flutter project.
+Supabase에 저장된 YouTube 요약을 읽고, 공유로 요약을 예약하는 개인용 앱입니다.
+로그인은 이메일 매직 링크(비밀번호 없음)만 사용합니다.
 
-## Getting Started
+## 설정
 
-This project is a starting point for a Flutter application.
+```sh
+cp env.example.json env.json   # SUPABASE_URL, SUPABASE_ANON_KEY 채우기 (env.json은 gitignore)
+```
 
-A few resources to get you started if this is your first Flutter project:
+설정이 없으면 앱이 "앱 설정이 없습니다" 안내 화면을 보여줍니다.
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## 실행 / 빌드
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter run --dart-define-from-file=env.json
+flutter build ios --release --dart-define-from-file=env.json
+```
+
+Supabase 없이 샘플 데이터로 데모: `flutter run --dart-define=USE_FAKE=true`
+(설정 화면의 "가짜 데이터 모드"로도 전환 가능).
+
+## 로그인 흐름
+
+1. 이메일 입력 → "로그인 링크 보내기" (`signInWithOtp`, `shouldCreateUser: false`)
+2. iPhone 메일 앱에서 링크를 누르면 `com.hansejun.ytsummary://login-callback`으로 앱이 열리고 세션이 만들어집니다.
+3. 라우터가 세션 상태에 따라 로그인 화면/피드로 이동합니다.
+
+## 테스트
+
+```sh
+flutter analyze
+flutter test
+```

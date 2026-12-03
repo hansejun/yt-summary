@@ -88,8 +88,9 @@ void main() {
       }).toEntity();
       expect(page.items, hasLength(1));
       expect(page.nextCursor, 'abc');
-      final last = SummaryPageDto.fromJson(
-          {'items': <dynamic>[], 'next_cursor': null}).toEntity();
+      final last =
+          SummaryPageDto.fromJson({'items': <dynamic>[], 'next_cursor': null})
+              .toEntity();
       expect(last.nextCursor, isNull);
     });
   });

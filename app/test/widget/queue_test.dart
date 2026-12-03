@@ -39,7 +39,8 @@ void main() {
 
   testWidgets('스와이프 후 "유지"를 누르면 항목이 남는다', (tester) async {
     await pumpApp(tester, location: '/queue');
-    await tester.drag(find.textContaining('개발자 커리어 Q&A'), const Offset(-500, 0));
+    await tester.drag(
+        find.textContaining('개발자 커리어 Q&A'), const Offset(-500, 0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('유지'));
     await tester.pumpAndSettle();

@@ -92,7 +92,8 @@ class StatusChip extends StatelessWidget {
             Container(
                 width: 6,
                 height: 6,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                decoration:
+                    BoxDecoration(color: color, shape: BoxShape.circle)),
             const SizedBox(width: 5),
           ] else if (icon != null) ...[
             Icon(icon, size: 12, color: color),
@@ -324,7 +325,8 @@ class EmptyState extends StatelessWidget {
             Text(title, style: t.heading, textAlign: TextAlign.center),
             if (message != null) ...[
               const SizedBox(height: AppSpacing.sm),
-              Text(message!, style: t.bodySecondary, textAlign: TextAlign.center),
+              Text(message!,
+                  style: t.bodySecondary, textAlign: TextAlign.center),
             ],
             if (action != null) ...[
               const SizedBox(height: AppSpacing.xl),

@@ -1,4 +1,4 @@
-"""sync 배치 로직 테스트: 가짜 process/resolve, 임시 DB. claude·네트워크 없음."""
+"""sync 배치 로직 테스트: 가짜 process/resolve, 로컬 테스트 Postgres. claude·네트워크 없음."""
 
 import pytest
 
@@ -90,7 +90,7 @@ def test_이미_요약된_영상_예약은_처리하지_않고_done(repo):
     vid = repo.upsert_video(youtube_video_id=VIDS[0], title="있음", source="cli")
     req = repo.create_share_request(kind="summarize", url="u", youtube_video_id=VIDS[0])
     repo.update_video_status(vid, "done")
-    repo.conn.execute("INSERT INTO summaries (video_id, tldr) VALUES (?, 't')", (vid,))
+    repo.conn.execute("INSERT INTO summaries (video_id, tldr) VALUES (%s, 't')", (vid,))
     _, proc = _run(repo)
     assert proc.calls == [] and repo.get_share_request(req.id).status == "done"
 

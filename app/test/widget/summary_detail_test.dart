@@ -89,13 +89,15 @@ void main() {
         scrollable: scrollable);
     expect(find.text('세부 내용 · 13'), findsOneWidget);
     // 처음 두 섹션 본문만 펼쳐져 있다.
-    expect(find.textContaining('도구를 부르는 정확도', findRichText: true), findsOneWidget);
+    expect(
+        find.textContaining('도구를 부르는 정확도', findRichText: true), findsOneWidget);
 
     await tester.tap(find.text('모두 펼치기'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
         find.textContaining('다음 라이브에서는', findRichText: true), 600,
         scrollable: scrollable);
-    expect(find.textContaining('다음 라이브에서는', findRichText: true), findsOneWidget);
+    expect(
+        find.textContaining('다음 라이브에서는', findRichText: true), findsOneWidget);
   });
 }

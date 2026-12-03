@@ -49,4 +49,6 @@ class SummaryDetailController
 }
 
 final summaryDetailControllerProvider = AsyncNotifierProvider.family<
-    SummaryDetailController, SummaryDetail, String>(SummaryDetailController.new);
+    SummaryDetailController,
+    SummaryDetail,
+    String>(SummaryDetailController.new);

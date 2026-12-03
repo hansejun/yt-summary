@@ -1,11 +1,15 @@
-"""ytsum 명령 진입점: doctor(환경 점검), summarize(영상 1편 요약)."""
+"""ytsum 명령 진입점: doctor(환경 점검), summarize·sync(요약), queue·channel, migrate-sqlite 등."""
 
+import json
 import shutil
-import sqlite3
 import subprocess
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import Annotated
 
 import httpx
+import psycopg
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
@@ -13,9 +17,10 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from ytsum.config import get_settings
-from ytsum.db.repository import IN_FLIGHT_STATUSES, SqliteRepository
-from ytsum.db.sqlite import connect
+from ytsum.config import LEGACY_DB_PATH, get_settings
+from ytsum.db import migrate_sqlite as migration
+from ytsum.db.postgres import DatabaseConfigError, connect, redact
+from ytsum.db.repository import IN_FLIGHT_STATUSES, PostgresRepository
 from ytsum.pipeline import PipelineError, ProcessResult, ProgressEvent, process_video
 from ytsum.services.queue import QueueError, enqueue
 from ytsum.services.sync import (
@@ -37,8 +42,33 @@ channel_app = typer.Typer(help="구독 채널 관리", no_args_is_help=True)
 app.add_typer(channel_app, name="channel")
 console = Console()
 
-# 점검 대상 테이블 (db/schema.sql과 일치해야 함)
-REQUIRED_TABLES = ("channels", "videos", "transcripts", "summaries", "share_requests")
+# 점검 대상 테이블 (supabase/migrations/20261203000000_init.sql과 일치해야 함)
+REQUIRED_TABLES = (
+    "app_owner",
+    "channels",
+    "videos",
+    "transcripts",
+    "summaries",
+    "share_requests",
+)
+# Supabase 무료 플랜 DB 용량 한도
+FREE_TIER_DB_BYTES = 500 * 1024 * 1024
+
+
+@contextmanager
+def open_repo() -> Iterator[PostgresRepository]:
+    """DB에 연결해 저장소를 열고, 연결·설정 오류는 한국어 메시지로 종료한다 (비밀 값은 가림)."""
+    try:
+        conn = connect()
+    except DatabaseConfigError as e:
+        console.print(f"[red]{escape(str(e))}[/]")
+        raise typer.Exit(code=1) from e
+    with closing(conn):
+        try:
+            yield PostgresRepository(conn)
+        except psycopg.Error as e:
+            console.print(f"[red]DB 오류:[/] {escape(redact(str(e), get_settings().database_url))}")
+            raise typer.Exit(code=1) from e
 
 
 def _check_cli(name: str, version_args: list[str]) -> tuple[bool, str]:
@@ -56,19 +86,36 @@ def _check_cli(name: str, version_args: list[str]) -> tuple[bool, str]:
         return False, str(e)
 
 
-def _check_db() -> tuple[bool, str]:
-    """SQLite DB를 열고(없으면 생성) 스키마와 필수 테이블을 확인한다."""
-    path = get_settings().resolved_db_path
+def _format_bytes(n: int) -> str:
+    return f"{n / 1024 / 1024:.1f} MB"
+
+
+def _check_db() -> tuple[tuple[bool, str], tuple[bool, str]]:
+    """Supabase에 연결해 필수 테이블을 확인하고, DB 용량을 무료 플랜 한도와 비교한다."""
+    url = get_settings().database_url
     try:
-        with closing(connect(path)) as conn:
-            rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
-    except sqlite3.Error as e:
-        return False, f"{path}: {e}"
-    missing = set(REQUIRED_TABLES) - {r["name"] for r in rows}
+        with closing(connect()) as conn:
+            missing = [
+                t
+                for t in REQUIRED_TABLES
+                if conn.execute("SELECT to_regclass(%s) AS r", (f"public.{t}",)).fetchone()["r"]
+                is None
+            ]
+            size = conn.execute("SELECT pg_database_size(current_database()) AS n").fetchone()["n"]
+    except DatabaseConfigError as e:
+        return (False, str(e)), (False, "-")
+    except psycopg.Error as e:
+        return (False, redact(str(e), url)), (False, "-")
     if missing:
-        return False, f"테이블 없음: {', '.join(sorted(missing))}"
-    return True, f"{path} ({mode})"
+        connection = (False, f"테이블 없음: {', '.join(missing)}")
+    else:
+        connection = (True, f"연결 OK · 테이블 {len(REQUIRED_TABLES)}개 확인")
+    percent = size / FREE_TIER_DB_BYTES * 100
+    usage = (
+        size < FREE_TIER_DB_BYTES,
+        f"{_format_bytes(size)} / {_format_bytes(FREE_TIER_DB_BYTES)} ({percent:.1f}%)",
+    )
+    return connection, usage
 
 
 @app.command()
@@ -77,8 +124,10 @@ def doctor() -> None:
     checks = {
         "claude (요약 엔진)": _check_cli("claude", ["--version"]),
         "aside (자막 폴백)": _check_cli("aside", ["--version"]),
-        "sqlite (저장소)": _check_db(),
     }
+    connection, usage = _check_db()
+    checks["Supabase 연결"] = connection
+    checks["DB 용량 (무료 500MB)"] = usage
 
     table = Table(title="ytsum doctor")
     table.add_column("항목")
@@ -140,7 +189,7 @@ def summarize(
     force: bool = typer.Option(False, "--force", help="이미 요약된 영상도 자막부터 다시 처리"),
     no_enrich: bool = typer.Option(False, "--no-enrich", help="부족한 내용 웹 보충 단계를 생략"),
 ) -> None:
-    """영상 1편을 요약해 SQLite에 저장하고 결과를 출력한다."""
+    """영상 1편을 요약해 Supabase에 저장하고 결과를 출력한다."""
     parsed = find_youtube_url(url)
     if parsed is None:
         console.print("[red]YouTube URL을 찾을 수 없습니다.[/]")
@@ -212,11 +261,9 @@ def add(
     subscribe: bool = typer.Option(False, "--subscribe", help="영상 대신 채널 구독으로 예약"),
 ) -> None:
     """공유 시트 대신 CLI로 대기열에 등록한다 (다음 `ytsum sync`에서 처리)."""
-    with closing(connect()) as conn:
+    with open_repo() as repo:
         try:
-            result = enqueue(
-                SqliteRepository(conn), text, "subscribe" if subscribe else "summarize"
-            )
+            result = enqueue(repo, text, "subscribe" if subscribe else "summarize")
         except QueueError as e:
             console.print(f"[red]등록할 수 없습니다:[/] {e}")
             raise typer.Exit(code=2) from e
@@ -232,8 +279,7 @@ def add(
 @app.command()
 def queue() -> None:
     """대기 중·처리 중·실패한 예약과 영상을 보여준다."""
-    with closing(connect()) as conn:
-        repo = SqliteRepository(conn)
+    with open_repo() as repo:
         requests = repo.list_share_requests(["pending", "processing", "failed"], oldest_first=True)
         videos = repo.list_videos_by_status(["pending", "failed", *IN_FLIGHT_STATUSES])
     if not requests and not videos:
@@ -268,8 +314,7 @@ def retry(
     ),
 ) -> None:
     """실패한 영상·예약을 대기(pending)로 되돌려 다음 sync에서 다시 처리하게 한다."""
-    with closing(connect()) as conn:
-        repo = SqliteRepository(conn)
+    with open_repo() as repo:
         videos = repo.reset_failed_videos()
         requests = repo.reset_failed_share_requests()
         stuck_count = repo.reset_stuck_videos() if stuck else 0
@@ -282,8 +327,8 @@ def retry(
 @channel_app.command("list")
 def channel_list() -> None:
     """구독 채널 목록."""
-    with closing(connect()) as conn:
-        channels = SqliteRepository(conn).list_channels()
+    with open_repo() as repo:
+        channels = repo.list_channels()
     if not channels:
         console.print("구독 채널이 없습니다. `ytsum add --subscribe <채널 URL>` 후 `ytsum sync`.")
         return
@@ -307,8 +352,7 @@ def channel_remove(
     ref: str = typer.Argument(..., help="내부 id, UC... 채널 ID 또는 @handle"),
 ) -> None:
     """채널 구독을 삭제한다 (이미 만든 영상·요약은 남는다)."""
-    with closing(connect()) as conn:
-        repo = SqliteRepository(conn)
+    with open_repo() as repo:
         channel = repo.find_channel(ref)
         if channel is None:
             console.print(f"[red]채널을 찾을 수 없습니다:[/] {ref}")
@@ -321,8 +365,7 @@ def channel_remove(
 def backfill_channels() -> None:
     """채널명이 없는 영상(구독 채널 아님)의 채널명을 메타데이터에서 채운다."""
     filled = failed = 0
-    with closing(connect()) as conn:
-        repo = SqliteRepository(conn)
+    with open_repo() as repo:
         targets = repo.list_videos_missing_channel_title()
         if not targets:
             console.print("채울 영상이 없습니다.")
@@ -442,10 +485,9 @@ def sync(
 ) -> None:
     """대기열 예약 + 구독 채널 새 영상을 한 번에 배치 요약한다."""
     options = SyncOptions(dry_run=dry_run, limit=limit, enrich=not no_enrich)
-    lock_path = get_settings().resolved_db_path.parent / "sync.lock"
+    lock_path = get_settings().resolved_config_path.parent / "sync.lock"
     try:
-        with closing(connect()) as conn:
-            repo = SqliteRepository(conn)
+        with open_repo() as repo:
             if dry_run:
                 report = run_sync(repo, options, CliSyncReporter(), cache_metadata=False)
             else:
@@ -471,71 +513,68 @@ def sync(
         console.print("[dim]실패한 항목은 `ytsum retry`로 대기열에 되돌릴 수 있습니다.[/]")
 
 
-@app.command()
-def serve(
-    host: str = typer.Option("0.0.0.0", "--host", help="바인딩 주소 (같은 Wi-Fi 접속은 0.0.0.0)"),
-    port: int = typer.Option(8787, "--port", help="포트"),
-    show_token: bool = typer.Option(False, "--show-token", help="토큰 전체를 시작 안내에 표시"),
+@app.command("migrate-sqlite")
+def migrate_sqlite(
+    db: Annotated[
+        Path | None,
+        typer.Option(
+            "--db", help="이관할 SQLite 파일 (기본 ~/.ytsum/ytsum.db, 읽기 전용으로 열림)"
+        ),
+    ] = None,
+    dry_run: bool = typer.Option(False, "--dry-run", help="건수만 계산하고 아무것도 저장하지 않음"),
 ) -> None:
-    """로컬 HTTP API를 띄운다 (Flutter 앱·공유 확장이 사용, docs/api.md)."""
-    import uvicorn
-
-    from ytsum.api.app import create_app
-    from ytsum.api.auth import load_or_create_token
-    from ytsum.api.net import lan_ipv4_addresses, local_hostname
-
-    settings = get_settings()
-    config_path = settings.resolved_config_path
-    created = not config_path.exists()
-    token = load_or_create_token(config_path)
-
-    urls = [f"http://127.0.0.1:{port}  [dim](시뮬레이터)[/]"]
-    if host in ("0.0.0.0", "::"):
-        if name := local_hostname():
-            urls.append(f"http://{name}:{port}  [dim](iPhone 권장)[/]")
-        urls += [f"http://{ip}:{port}" for ip in lan_ipv4_addresses()]
-    elif host not in ("127.0.0.1", "localhost"):
-        urls.append(f"http://{host}:{port}")
-
-    shown = token if (show_token or created) else f"{token[:4]}…{token[-4:]}"
-    lines = [
-        "[bold]접속 주소[/]",
-        *(f"  {u}" for u in urls),
-        "",
-        f"[bold]토큰[/]  [yellow]{shown}[/]",
-        f"  [dim]{config_path} (전체 토큰: `ytsum token`)[/]",
-        "  앱 설정의 '서버 주소'와 '토큰'에 붙여넣고, 공유 확장에도 같은 값을 입력하세요.",
-        "",
-        "[dim]iPhone은 이 Mac과 같은 Wi-Fi에 연결되어 있어야 합니다. Ctrl+C로 종료.[/]",
-    ]
-    console.print(Panel("\n".join(lines), title="ytsum serve", border_style="cyan"))
-
+    """기존 로컬 SQLite 데이터를 Supabase로 1회 이관한다 (이미 있는 행은 건너뜀, 원본은 그대로)."""
+    db = db or LEGACY_DB_PATH
     try:
-        uvicorn.run(
-            create_app(settings, token=token),
-            host=host,
-            port=port,
-            log_level="info",
-            access_log=True,
-        )
-    except OSError as e:  # 포트 사용 중 등
-        console.print(f"[red]서버를 시작하지 못했습니다:[/] {escape(str(e))}")
+        src = migration.open_readonly(db)
+    except migration.SqliteSourceError as e:
+        console.print(f"[red]{escape(str(e))}[/]")
         raise typer.Exit(code=1) from e
+    with closing(src), open_repo() as repo:
+        stats = migration.migrate(src, repo.conn, dry_run=dry_run)
+
+    table = Table(title="migrate-sqlite" + (" (dry-run — 저장하지 않았습니다)" if dry_run else ""))
+    for col in ("테이블", "원본", "추가", "건너뜀"):
+        table.add_column(col, justify="right" if col != "테이블" else "left")
+    for st in stats:
+        table.add_row(st.table, str(st.source), str(st.inserted), str(st.skipped))
+    console.print(table)
+    if not dry_run:
+        console.print(f"[dim]원본 {db}은(는) 수정하지 않았습니다. 백업으로 보관하세요.[/]")
 
 
-@app.command()
-def token(
-    rotate: bool = typer.Option(False, "--rotate", help="새 토큰을 발급한다 (기존 토큰은 무효)"),
+def mask_token(token: str) -> str:
+    """토큰 앞 4자 + 뒤 4자만 남긴다. 너무 짧으면 전부 가린다."""
+    if len(token) < 16:
+        return "*" * len(token)
+    return f"{token[:4]}…{token[-4:]}"
+
+
+@app.command("intake-token")
+def intake_token(
+    copy: bool = typer.Option(False, "--copy", help="전체 토큰을 클립보드(pbcopy)로 복사"),
 ) -> None:
-    """API 토큰을 출력한다."""
-    from ytsum.api.auth import load_or_create_token
-
+    """공유 확장·앱이 intake 함수에 쓰는 토큰을 확인한다 (전체 값은 화면에 출력하지 않음)."""
     path = get_settings().resolved_config_path
-    value = load_or_create_token(path, rotate=rotate)
-    if rotate:
-        console.print("[green]새 토큰을 발급했습니다.[/] 실행 중인 `ytsum serve`를 다시 시작하고,")
-        console.print("앱 설정과 공유 확장의 토큰도 바꿔 주세요.")
-    console.print(value, soft_wrap=True, highlight=False)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        data = {}
+    token = data.get("intake_token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token:
+        console.print(f"[red]intake_token이 없습니다.[/] {path}에 `intake_token`을 저장하세요.")
+        raise typer.Exit(code=1)
+    if copy:
+        try:
+            subprocess.run(["pbcopy"], input=token.encode(), check=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            console.print(f"[red]클립보드 복사에 실패했습니다:[/] {escape(str(e))}")
+            raise typer.Exit(code=1) from e
+        console.print("[green]전체 토큰을 클립보드에 복사했습니다.[/]")
+    else:
+        console.print(f"토큰: [yellow]{mask_token(token)}[/]")
+        console.print("[dim]전체 값은 `ytsum intake-token --copy`로 클립보드에 복사하세요.[/]")
+    console.print(f"[dim]저장 위치: {path} (intake_token)[/]")
 
 
 @app.command()

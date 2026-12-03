@@ -449,6 +449,15 @@
     }
   },
 
+  // Edge Function intake: 인증을 함수 안에서 직접 처리한다 (INTAKE_TOKEN 또는 소유자 사용자 토큰)
+  "functions": {
+    "intake": {
+      "enabled": true,
+      "verify_jwt": false,
+      "entrypoint": "./functions/intake/index.ts",
+    },
+  },
+
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.

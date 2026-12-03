@@ -1,7 +1,7 @@
-# YT Summary — 프로젝트 계획서 (v0.5, 로컬 우선)
+# YT Summary — 프로젝트 계획서 (v0.6, 로컬 완료 → 클라우드 이전)
 
-> 상태: **로컬 단계(Phase L) 진행 예정** — 클라우드 이전은 로컬 단계를 모두 끝낸 뒤 별도 계획으로 작성
-> 작성일: 2026-12-03
+> 상태: **로컬 단계(Phase L) 완료, 실기기 검증 완료** — 다음은 **Phase C: Supabase 이전** (§14)
+> 작성일: 2026-12-03 · v0.6 갱신: 2026-12-03 (Phase C 계획 추가)
 
 ---
 
@@ -345,10 +345,8 @@ yt-summary/
 | L5 | 앱 MVP | 피드·상세·대기열(예약 취소)·북마크·채널·설정, 디자인 시스템, 실기기에서 Mac API 접속 |
 | L6 | 공유 연동 | Share Extension → `POST /queue` → sync 배치 포함을 실기기에서 확인 |
 
-### Phase C — 클라우드 이전 (로컬 완료 후, 별도 계획 작성)
-- 저장소 이전(Supabase 등), SQLite → Postgres 데이터 이관
-- 앱·Share Extension 데이터 소스 교체, Mac 밖에서도 예약 가능하게
-- 보류 중인 작업: Supabase 프로젝트 설정·마이그레이션 적용, 신규 가입 차단
+### Phase C — 클라우드 이전 (Supabase)
+상세 계획과 단계(C0–C6)는 **§14** 참고.
 
 ## 12. 리스크
 
@@ -378,11 +376,154 @@ yt-summary/
 - `ytsum serve`에서 간헐적 500: 요청별 SQLite 연결을 만든 스레드와 쓰는 스레드가 달라 생긴 오류 → `check_same_thread=False`
 - 공유·CLI 영상의 채널명 누락("채널 없음") → `videos.channel_title` 컬럼과 자동 마이그레이션 추가, `ytsum backfill-channels`로 기존 데이터 보정
 
+**실기기 검증 (iPhone 17, iOS 27.0.1)**
+- 도구 업데이트: Xcode 15.4 → 27.2, Flutter 3.27.1 → 3.50.1 (테마 API 변경 2건 수정, 앱 테스트 51개 통과)
+- 무료 Apple ID(Personal Team) 서명, 번들 ID `com.hansejun.ytSummary` / `.ShareExtension`
+- 앱: 같은 Wi-Fi에서 `http://<Mac 이름>.local:8787` 접속, 피드·대기열 조회 확인
+- 공유: YouTube 앱 → YT Summary → 요약 예약·채널 구독 → `POST /queue` 201 확인
+- 검증 중 수정: 가짜 데이터 모드에서도 연결 테스트가 실제 서버에 요청하도록 변경, 공유 확장 설정에 "127.0.0.1은 시뮬레이터 전용" 안내 추가
+
 **알려진 한계**
 - Aside 자막 폴백은 실제 호출에서 미검증 (시크릿 창에서 "Profile not connected")
-- 실기기 설치 미검증: Xcode 15.4에서는 시뮬레이터 빌드만 확인. 시뮬레이터 빌드에는 앱 아이콘을 넣지 않음 (actool 오류 우회)
+- 앱 아이콘 미적용 (기본 아이콘)
 - 앱은 서버 오류 상태를 자동으로 다시 불러오지 않음. "다시 시도"를 눌러야 함
+- 무료 서명이라 7일마다 재설치 필요
+- (해소됨) 앱·공유가 Mac·같은 Wi-Fi에 묶이던 한계 → Phase C에서 Supabase로 이전
 
-**보류 (Phase C)**
-- Supabase: CLI 3.5.0 설치, 프로젝트 link까지 완료, 마이그레이션 **미적용**
-- Xcode·Flutter 업데이트, 무료 Apple ID로 실기기 Share Extension 검증
+---
+
+**Phase C 진행 결과 (2026-12-03)**
+- C1 스키마: 로컬 Postgres에서 RLS 테스트 13개 통과(`supabase/tests/rls_test.sql`) → 원격 적용, `app_owner` 등록, anon은 모든 테이블·뷰 42501 거부 확인
+- C2 worker: `PostgresRepository`(psycopg 3), `migrate-sqlite`·`intake-token` 명령, `doctor`에 Supabase 연결·용량 점검. `ytsum serve`·FastAPI·SQLite 저장소 제거. 테스트 170개(로컬 `ytsum_test` DB, 원격 접속 방지 가드) 통과
+- C3 이관: channels 2 · videos 34 · transcripts 8 · summaries 8 · share_requests 5 — 원본과 건수 일치. SQLite 원본과 백업(`ytsum.db.backup-20261203`) 보관
+- C4 intake: 배포 후 실호출 8가지(401·405·422·queued·already_queued·subscribe) 통과, 앱 로그인 토큰 경로 `already_summarized` 확인, Deno 단위 테스트 34개
+- C5 앱: 매직 링크 로그인, `SupabaseDataSource`, 로컬 API·서버 설정 제거, 테스트 66개 통과, 실기기 설치
+- 종단(Mac 측): intake(공유 토큰)로 예약 → `ytsum sync`(28초, 보충 포함) → 소유자 세션의 `summary_feed`에 반영 확인
+- C6 남은 확인: iPhone에서 메일 링크 로그인, Wi-Fi를 끈 셀룰러 상태의 공유 예약
+
+---
+
+## 14. Phase C — Supabase 이전 계획
+
+### 14.1 목표와 범위
+
+**목표**: 데이터를 Supabase(Postgres)로 옮겨, **Mac이 꺼져 있거나 집 밖(셀룰러)에서도** 앱으로 요약을 읽고 공유로 예약할 수 있게 한다. 요약 생성은 계속 Mac의 `claude -p`(구독 요금제)로 한다.
+
+**바뀌는 사용 흐름**
+1. 📱 어디서든 YouTube → 공유 → YT Summary → "요약 예약" → **Supabase 대기열**에 등록
+2. 💻 Mac에서 원할 때 `ytsum sync` 실행 (수동 유지) → Supabase에서 대기열·구독 채널을 읽어 요약 후 저장
+3. 📱 어디서든 앱에서 요약 읽기 (Supabase 직접 조회)
+
+**확정된 결정 (2026-12-03 인터뷰)**
+
+| 항목 | 결정 |
+|------|------|
+| Supabase 프로젝트 | **전용 프로젝트 `yt-summary`** (ref `zlfchatydncgmnfvbule`, 서울 `ap-northeast-2`). 기존 "hansejun's Project"는 다른 서비스 데이터가 있어 사용하지 않음 |
+| 앱 인증 | Supabase Auth **이메일 1계정, 비밀번호 없는 매직 링크** — iPhone 메일에서 링크를 누르면 `com.hansejun.ytsummary://login-callback`으로 앱이 열리며 로그인, 세션 유지. 신규 가입 차단, RLS로 본인만 접근 (무료 플랜은 메일 템플릿을 바꿀 수 없어 6자리 코드 방식 대신 링크 방식) |
+| 공유 확장 | **intake Edge Function + 개인 토큰** (확장에 로그인 없음, 주소+토큰만 입력) |
+| 로컬 방식 | **완전 교체** — SQLite 저장소, `ytsum serve`(FastAPI), 앱의 로컬 API 데이터 소스 제거 |
+| sync 실행 | **수동 유지** (launchd 자동 실행은 하지 않음) |
+
+**범위 밖**: 알림, 다중 사용자, 요약을 클라우드에서 생성하는 것, 앱 스토어 배포
+
+### 14.2 목표 아키텍처
+
+```
+┌─────────── iPhone ───────────┐          ┌──────────────── Supabase ────────────────┐
+│ Flutter 앱                    │  HTTPS   │ Auth (이메일 1계정, 가입 차단)            │
+│  supabase_flutter (로그인 세션)├────────▶│ Postgres + RLS                            │
+│  피드·상세·북마크·채널·대기열  │          │  channels / videos / transcripts /        │
+│                               │          │  summaries / share_requests / app_owner   │
+│ Share Extension (Swift)       │  HTTPS   │  summary_feed 뷰                           │
+│  intake URL + 개인 토큰       ├────────▶│ Edge Function `intake`                     │
+└───────────────────────────────┘          │  토큰 확인 → URL 파싱 → 중복 확인 → INSERT │
+                                           └──────────────────▲────────────────────────┘
+┌──────────── Mac ─────────────┐                              │ Postgres 직접 연결
+│ ytsum CLI (sync/summarize/…)  ├──────────────────────────────┘ (DATABASE_URL, RLS 우회)
+│  claude -p, 자막, RSS         │
+└───────────────────────────────┘
+```
+
+### 14.3 데이터베이스
+
+- `supabase/migrations/20261203000000_init.sql`은 **아직 원격에 적용하지 않았으므로** 적용 전에 직접 고친다 (새 마이그레이션을 쌓지 않음).
+- 변경 사항
+  - `videos.channel_title text` 추가 (로컬에서 추가한 컬럼 반영)
+  - `summaries.keywords`: `text[]` → `jsonb` (SQLite·앱과 같은 JSON 배열로 통일)
+  - **`app_owner(user_id uuid primary key references auth.users)`** 테이블 추가, RLS 정책을 `using (true)` 대신 `exists (select 1 from app_owner where user_id = auth.uid())`로 강화 (가입 차단이 풀려도 남의 계정은 접근 불가)
+  - **`summary_feed` 뷰** (`security_invoker = true`): summaries + videos + channels 조인, `coalesce(channels.title, videos.channel_title)`로 채널명 결정 → 앱 피드·북마크·상세 조회에 사용
+  - 피드 커서 페이지네이션용 인덱스 유지 (`summaries.created_at desc`)
+- 정책 요약: 앱(authenticated + 소유자)은 피드·채널·대기열 **읽기**, 요약 읽음·북마크 **수정**, 채널 활성 토글·삭제, `pending` 예약 **삭제(취소)**. 예약 **추가는 intake 함수만**(service_role). 자막 원문은 정책 없음(앱에서 안 씀).
+
+### 14.4 worker (Mac CLI)
+
+- **`PostgresRepository`** 추가: 기존 `Repository` 프로토콜을 그대로 구현 (psycopg 3, 직접 SQL). `pipeline`·`collect`·`services`는 프로토콜만 쓰므로 수정 최소화.
+- 연결: `~/.ytsum/.env`의 `YTSUM_DATABASE_URL` (Supabase **Session pooler** 연결 문자열, `postgres` 역할로 RLS 우회). 저장소에 커밋하지 않는다.
+- **제거**: `SqliteRepository`·`schema.sql`·`db/sqlite.py`, `api/`(FastAPI), CLI `serve`·`token`, 의존성 fastapi·uvicorn
+- **추가 명령**
+  - `ytsum migrate-sqlite [--db ~/.ytsum/ytsum.db] [--dry-run]`: 기존 SQLite 데이터를 Supabase로 **1회 이관**. UUID 유지, ISO 문자열 → `timestamptz`, JSON 텍스트 → `jsonb`, 0/1 → boolean. 이미 있는 행은 건너뜀(멱등). SQLite 파일은 지우지 않고 백업으로 남긴다.
+  - `ytsum doctor`: DB 항목을 "Supabase 연결·스키마 확인"으로 교체
+- `ytsum queue`/`add`/`channels` 등 기존 명령은 Postgres 저장소로 그대로 동작
+- **테스트**: Homebrew `postgresql@18`(이미 설치됨, Docker 없음)로 테스트용 로컬 DB를 띄워 같은 마이그레이션 SQL을 적용하고 저장소·파이프라인 테스트를 돌린다. `auth` 스키마 의존 부분(app_owner FK·정책)은 테스트용 최소 `auth.users` 스텁으로 대체.
+
+### 14.5 intake Edge Function (`supabase/functions/intake`)
+
+- `POST /functions/v1/intake`, 헤더 `Authorization: Bearer <INTAKE_TOKEN>` (함수 secret, JWT 검증 끔)
+- 본문 `{ url, kind? }` → 지금 `POST /queue`와 **같은 규칙**: URL 파싱(youtu.be, watch, live, shorts, @handle, channel/UC…), 중복 확인(대기 중 → `already_queued`, 요약 완료 → `already_summarized`), oEmbed로 제목·썸네일 미리보기, `share_requests` INSERT
+- 응답 형식은 현재 API(`docs/api.md`의 `POST /queue`)와 동일하게 유지 → 확장 코드 변경 최소화
+- 앱의 대기열 화면 "+ URL 예약"도 같은 함수를 쓴다 (파싱·중복 규칙을 한 곳에만 둠, 앱은 로그인 JWT로 호출하고 함수가 소유자 여부 확인)
+- Deno 단위 테스트(URL 파싱·중복 판정) + 배포 후 curl 확인
+
+### 14.6 Flutter 앱
+
+- `supabase_flutter` 도입. Supabase URL·publishable(anon) 키는 `--dart-define-from-file=env.json` (`app/env.json`은 gitignore, `env.example.json`만 커밋)
+- **로그인 화면** 추가: 이메일 입력 → "로그인 링크 보내기"(`signInWithOtp`, `shouldCreateUser: false`, `emailRedirectTo: com.hansejun.ytsummary://login-callback`) → 메일의 링크를 누르면 앱이 열리며 로그인. iOS URL 스킴 `com.hansejun.ytsummary` 등록, 세션 자동 유지. 로그인 전에는 라우터가 로그인 화면으로 보냄
+- **`SupabaseDataSource`**: 기존 data source 인터페이스 구현 — 피드(`summary_feed`, `created_at` 커서), 상세, 읽음·북마크 PATCH, 채널 조회·토글·삭제, 대기열 조회·취소, 예약 추가(intake 함수 호출)
+- **제거**: `LocalApiDataSource`, 서버 주소·토큰 설정, 연결 테스트. `FakeDataSource`는 위젯 테스트·데모용으로 유지
+- 설정 화면: 로그인 계정 표시·로그아웃, 공유 확장용 **intake 주소와 토큰 안내**, 테마, 가짜 데이터 모드
+- iOS 로컬 네트워크 설정(`NSAllowsLocalNetworking`, 로컬 네트워크 권한 문구)은 더 필요 없으므로 제거
+
+### 14.7 Share Extension
+
+- 설정 항목: 서버 주소 → **intake 주소**(`https://<project>.supabase.co/functions/v1/intake`), 토큰 → **intake 토큰**
+- 요청 경로만 `/queue` → intake 주소로 변경, 응답 처리는 그대로
+- 오류 문구를 "Mac 연결" → "서버 연결(인터넷 확인)"으로 변경, 로컬 네트워크 관련 Info.plist 항목 제거
+
+### 14.8 계정·비밀 값 설정 (C0 완료, CLI·Management API로 처리)
+
+| 항목 | 상태 |
+|------|------|
+| 전용 프로젝트 생성 | ✅ `yt-summary` (서울), CLI link 완료 |
+| 가입 차단 | ✅ `disable_signup = true` |
+| 앱 계정 | ✅ 이메일 1개, 비밀번호 없음(매직 링크), 이메일 인증 완료 상태로 생성 |
+| 로그인 리디렉트 | ✅ `uri_allow_list = com.hansejun.ytsummary://login-callback` |
+| DB 연결 문자열 | ✅ 새 DB 비밀번호를 생성해 `~/.ytsum/.env`의 `YTSUM_DATABASE_URL`에만 저장 (Session pooler, 화면 출력 없음) |
+| 마이그레이션 적용 | C1에서 `supabase db push` |
+
+- intake 토큰은 생성 후 `supabase secrets set`으로 등록하고, 화면에 출력하지 않고 클립보드로 전달한다.
+- `app_owner`에는 C1에서 본인 user id를 넣는다 (이메일로 조회해 등록).
+- 무료 플랜 기본 메일 발송은 시간당 횟수 제한이 있음 → 로그인은 처음 한 번이면 되므로 문제 없음
+
+### 14.9 단계 (C0–C6)
+
+| 단계 | 내용 | 완료 기준 |
+|------|------|----------|
+| C0 ✅ | 준비 | 전용 프로젝트·가입 차단·계정 생성·DB 연결 문자열 저장 (§14.8), 로컬 테스트용 Postgres(`ytsum_test`) 기동 |
+| C1 ✅ | 스키마 | init 마이그레이션 수정(§14.3) → 로컬 Postgres 적용 테스트 → `supabase db push`, `app_owner` 등록 |
+| C2 ✅ | worker 저장소 | `PostgresRepository` + 테스트 통과, `ytsum doctor` OK, `ytsum summarize <URL>` 1편이 Supabase에 저장 |
+| C3 ✅ | 데이터 이관 | `ytsum migrate-sqlite`로 기존 요약·채널·대기열 이관, 건수 일치 확인 |
+| C4 ✅ | intake 함수 | 배포 후 curl로 `queued`/`already_queued`/`already_summarized`/잘못된 토큰 401 확인 |
+| C5 ✅ | 앱 | 로그인 → 피드·상세·북마크·채널·대기열이 Supabase 데이터로 동작, 앱 테스트 통과, 실기기 설치 |
+| C6 | 공유·종단 검증 | **셀룰러(Wi-Fi 끔)**에서 공유 예약 → Mac `ytsum sync` → 앱 피드 반영. 로컬 코드(`serve`·SQLite·로컬 API) 제거 후 전체 테스트 통과 |
+
+순서는 C0 → C1 → C2 → C3, C4는 C1 이후 C2와 병행 가능, C5는 C1·C4 이후, C6는 마지막.
+
+### 14.10 리스크
+
+| 리스크 | 대응 |
+|--------|------|
+| Supabase 무료 프로젝트는 **7일간 활동이 없으면 일시 중지** | 정기적으로 앱·sync 사용, 중지되면 대시보드에서 재개. 이관 후에도 SQLite 백업 보관 |
+| 무료 DB 용량 500MB | 자막 원문이 가장 큼(긴 라이브 16만 자 ≈ 수백 KB) → 용량 확인 명령을 `doctor`에 추가, 필요 시 오래된 자막 삭제 |
+| intake 토큰 유출 시 대기열 스팸 | 토큰은 확장 설정에만 저장, 노출 시 `supabase secrets set`으로 교체. 함수는 URL 형식 검증 |
+| anon 키가 앱에 포함됨 | anon 키는 공개 전제 값. RLS + `app_owner` + 가입 차단으로 보호 |
+| 로컬 코드 제거 후 회귀 | 제거는 C6에서 마지막에, 전체 테스트·실기기 검증 뒤에 진행 |

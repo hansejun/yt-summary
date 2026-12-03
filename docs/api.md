@@ -1,17 +1,18 @@
-# ytsum 로컬 API 계약 (v1)
+# YT Summary 데이터 접근 계약 (v2, Supabase)
 
-`ytsum serve`(FastAPI)가 제공하고, Flutter 앱과 iOS Share Extension이 사용한다.
-서버 구현과 앱 구현은 **이 문서를 기준으로 맞춘다.** 바꿀 때는 이 문서를 먼저 고친다.
+Phase C(PLAN §14) 이후 앱·공유 확장은 **Supabase**를 직접 사용한다. 로컬 API(`ytsum`)는 제거됨.
+구현을 바꿀 때는 이 문서를 먼저 고친다.
 
 ## 공통
 
-- 기본 주소: `http://<Mac 이름>.local:8787` (시뮬레이터: `http://127.0.0.1:8787`)
-- 인증: 모든 요청(단, `GET /health` 제외)에 `Authorization: Bearer <token>`
-  - 토큰은 `~/.ytsum/config.json`의 `api_token` (없으면 `ytsum serve` 첫 실행 시 생성 후 터미널에 출력)
-- 요청·응답 본문: JSON, UTF-8, 필드명 `snake_case`
-- 시각: ISO 8601 UTC 문자열 (예: `2026-12-03T07:40:00.000Z`)
-- 오류 응답: HTTP 상태 코드 + `{"error": {"code": "<snake_case>", "message": "<한국어 설명>"}}`
-  - `401 unauthorized`, `404 not_found`, `422 invalid_request`, `409 conflict`, `500 internal`
+- 프로젝트: `https://zlfchatydncgmnfvbule.supabase.co` (전용 프로젝트 `yt-summary`, 서울)
+- 앱 인증: Supabase Auth 이메일 매직 링크(1계정, 가입 차단). 리디렉트 `com.hansejun.ytsummary://login-callback`
+- 접근 제어: RLS + `app_owner`에 등록된 사용자만 읽기·쓰기 (anon은 모든 테이블·뷰 접근 불가)
+- Mac `ytsum` CLI: `YTSUM_DATABASE_URL`(Session pooler)로 Postgres 직접 연결 — RLS 우회
+- 스키마: `supabase/migrations/20261203000000_init.sql`
+- 시각: `timestamptz` (PostgREST 응답은 ISO 8601)
+- intake 오류 응답: HTTP 상태 코드 + `{"error": {"code": "<snake_case>", "message": "<한국어 설명>"}}`
+  - `401 unauthorized`, `405 method_not_allowed`, `422 invalid_request`, `500 internal`
 
 ## 객체
 
@@ -79,22 +80,30 @@
 }
 ```
 
-## 엔드포인트
+## 앱의 데이터 접근 (PostgREST, 로그인 세션 필요)
 
-| 메서드 | 경로 | 요청 | 응답 |
-|--------|------|------|------|
-| GET | `/health` | — | `{"status": "ok", "version": "0.1.0"}` (인증 불필요) |
-| GET | `/summaries` | 쿼리: `limit`(기본 20, 최대 50), `cursor`, `channel_id`, `bookmarked`(`true`), `unread`(`true`) | `{"items": [SummaryListItem], "next_cursor": "문자열 또는 null"}` — 최신(`created_at` 내림차순)순 |
-| GET | `/summaries/{video_id}` | — | `SummaryDetail` |
-| PATCH | `/summaries/{video_id}` | `{"is_read"?: bool, "is_bookmarked"?: bool}` | `SummaryDetail` |
-| GET | `/queue` | 쿼리: `status`(쉼표 구분, 기본 `pending,processing,failed`) | `{"items": [QueueItem], "pending_count": 3}` — 최신순 |
-| POST | `/queue` | `{"url": "공유 URL 또는 URL이 포함된 텍스트", "kind": "summarize" \| "subscribe"}` | `201` `{"result": "queued" \| "already_queued" \| "already_summarized", "item": QueueItem \| null, "video_id": "already_summarized일 때 uuid"}` |
-| DELETE | `/queue/{id}` | — | `204` (`pending`만 가능, 그 외 `409 conflict`) |
-| GET | `/channels` | — | `{"items": [Channel]}` |
-| PATCH | `/channels/{id}` | `{"is_active": bool}` | `Channel` |
-| DELETE | `/channels/{id}` | — | `204` (영상·요약은 남기고 채널 연결만 해제) |
+| 용도 | 대상 | 방법 |
+|------|------|------|
+| 피드·북마크·안읽음 | 뷰 `summary_feed` (SummaryListItem + SummaryDetail 필드) | `order=created_at.desc,video_id.desc`, `limit`+1로 다음 페이지 판단. 커서 = 마지막 행 `(created_at, video_id)`를 base64url JSON으로 인코딩. 필터 `channel_id`, `is_bookmarked=true`, `is_read=false` |
+| 상세 | 뷰 `summary_feed` | `video_id=eq.{id}` |
+| 읽음·북마크 | 테이블 `summaries` | `is_read`, `is_bookmarked` 컬럼만 update 가능 (그 외 컬럼은 권한 없음) |
+| 대기열 | 테이블 `share_requests` | select (기본 status `pending,processing,failed`, 최신순), delete는 `status='pending'`인 행만 허용 → 0행이면 409 처리 |
+| 예약 추가 | Edge Function `intake` | 아래 참고 (앱은 로그인 access token으로 호출) |
+| 채널 | 뷰 `channel_list` (Channel + `summary_count`) / 테이블 `channels` | 목록은 뷰, `is_active` update·delete는 테이블 (영상·요약은 남고 채널 연결만 해제) |
 
-### POST /queue 세부 규칙
+자막 원문(`transcripts`)은 앱에서 접근하지 않는다.
+
+## Edge Function `intake` — 예약 등록
+
+`POST https://zlfchatydncgmnfvbule.supabase.co/functions/v1/intake` (JWT 자동 검증 끔, 함수가 직접 인증)
+
+- 인증 (둘 중 하나)
+  - 공유 확장: `Authorization: Bearer <INTAKE_TOKEN>` — 함수 secret. Mac의 `~/.ytsum/config.json`의 `intake_token`과 같은 값 (`ytsum intake-token --copy`로 복사)
+  - 앱: `Authorization: Bearer <로그인 access token>` — 사용자가 `app_owner`에 있어야 함
+- 요청: `{"url": "공유 URL 또는 URL이 포함된 텍스트", "kind": "summarize" | "subscribe"}` (`kind` 기본 summarize)
+- 응답: `201` `{"result": "queued" | "already_queued" | "already_summarized", "item": QueueItem | null, "video_id": "already_summarized일 때 uuid"}`
+
+### intake 세부 규칙
 - `url`은 공유 시트가 넘긴 텍스트 그대로일 수 있다 → 본문에서 첫 번째 YouTube URL을 찾아 파싱
 - 지원 형식: `youtu.be/{id}`, `youtube.com/watch?v={id}`, `/live/{id}`, `/shorts/{id}`, `m.youtube.com`, `/@handle`, `/channel/UC...`
 - `kind=summarize`인데 채널 URL이면 `422 invalid_request` (메시지: "영상 URL이 아닙니다")

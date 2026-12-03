@@ -7,7 +7,7 @@ import '../app_backend.dart';
 import 'fake_data.dart';
 
 /// 서버 없이 앱을 시연/테스트하기 위한 메모리 내 데이터 소스.
-/// [LocalApiDataSource]와 동일한 계약(docs/api.md)을 흉내 낸다.
+/// Supabase 데이터 소스와 같은 계약(docs/api.md)을 흉내 낸다.
 class FakeDataSource implements AppBackend {
   FakeDataSource({
     DateTime? now,
@@ -118,8 +118,7 @@ class FakeDataSource implements AppBackend {
           .firstWhere((_) => true, orElse: () => null);
       if (done != null) {
         return EnqueueResultDto(
-            result: 'already_summarized',
-            videoId: done['video_id'] as String);
+            result: 'already_summarized', videoId: done['video_id'] as String);
       }
     }
     final dup = _queue
@@ -150,7 +149,8 @@ class FakeDataSource implements AppBackend {
       'handled_at': null,
     };
     _queue.add(item);
-    return EnqueueResultDto(result: 'queued', item: QueueItemDto.fromJson(item));
+    return EnqueueResultDto(
+        result: 'queued', item: QueueItemDto.fromJson(item));
   }
 
   @override
