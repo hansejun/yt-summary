@@ -1,0 +1,8 @@
+{
+  "venvPath": "worker",
+  "venv": ".venv",
+  "executionEnvironments": [
+    { "root": "worker/src" },
+    { "root": "worker/tests", "extraPaths": ["worker/src"] }
+  ]
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <yt:channelId>YO_jab_esuFRV4b17AJtAw</yt:channelId>
+ <title>3Blue1Brown</title>
+ <entry>
+  <id>yt:video:shortsAAAAA</id>
+  <yt:videoId>shortsAAAAA</yt:videoId>
+  <title>짧은 퍼즐</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/shortsAAAAA"/>
+  <published>2026-11-30T21:30:49+00:00</published>
+ </entry>
+ <entry>
+  <id>yt:video:newvideoBBB</id>
+  <yt:videoId>newvideoBBB</yt:videoId>
+  <title>새 정규 영상</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=newvideoBBB"/>
+  <published>2026-11-20T10:00:00+00:00</published>
+ </entry>
+ <entry>
+  <id>yt:video:liveArchCCC</id>
+  <yt:videoId>liveArchCCC</yt:videoId>
+  <title>라이브 다시보기</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=liveArchCCC"/>
+  <published>2026-11-10T10:00:00+00:00</published>
+ </entry>
+ <entry>
+  <id>yt:video:oldvideoDDD</id>
+  <yt:videoId>oldvideoDDD</yt:videoId>
+  <title>오래된 영상</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=oldvideoDDD"/>
+  <published>2026-10-01T10:00:00+00:00</published>
+ </entry>
+</feed>

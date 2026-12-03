@@ -1,0 +1,388 @@
+# YT Summary — 프로젝트 계획서 (v0.5, 로컬 우선)
+
+> 상태: **로컬 단계(Phase L) 진행 예정** — 클라우드 이전은 로컬 단계를 모두 끝낸 뒤 별도 계획으로 작성
+> 작성일: 2026-12-03
+
+---
+
+## 1. 목표
+
+YouTube 앱에서 보던 영상(오래된 긴 영상·라이브 다시보기 포함)을 **공유 버튼 → 내 앱**으로 보내 요약 예약하고, 등록한 채널의 새 영상과 함께 **영상을 보지 않아도 내용을 알 수 있는 한국어 요약**으로 만들어 iOS 앱에서 읽는다.
+
+**사용 흐름 (로컬 단계)**
+1. 💻 Mac에서 `ytsum serve`를 켜 둔다 (로컬 API 서버)
+2. 📱 같은 Wi-Fi에서 YouTube 영상 → **공유** → **YT Summary** → "요약 예약" → Mac의 대기열에 등록
+3. 💻 원할 때 `ytsum sync` 한 번 실행 → 예약 영상 + 구독 채널 새 영상을 **한꺼번에 배치 요약**
+4. 📱 앱에서 요약 읽기 (Mac 로컬 API에서 조회)
+
+모든 데이터와 처리는 **Mac 안에서만** 이루어진다. 클라우드 DB·cron·유료 API는 쓰지 않고, 요약은 **Claude Code 구독 요금제**(`claude -p`)로 처리한다.
+
+## 2. 진행 원칙
+
+- **로컬에서 전체 흐름을 먼저 완성**한다 (파이프라인 → 로컬 API → 앱 → 공유)
+- DB는 **SQLite** (`~/.ytsum/ytsum.db`), 클라우드 DB·설치 작업은 이번 단계에서 제외
+- 나중에 클라우드로 옮기기 쉽도록 **저장소 계층과 앱 데이터 소스를 인터페이스로 분리**
+- 클라우드 이전(Supabase 등)은 로컬 단계 완료 후 **별도 마이그레이션 계획**으로 작성 (§11)
+
+## 3. 확정된 결정 사항
+
+| 항목 | 결정 | 비고 |
+|------|------|------|
+| 영상 등록 | **iOS 공유 시트가 주 경로** (YouTube 공유 → 내 앱 → 대기열) | CLI에서 URL 직접 넘기기는 테스트용 |
+| 실행 방식 | **Mac에서 `ytsum sync` 수동 배치 실행** | 자동 cron 없음 |
+| 저장소 | **SQLite** (WAL 모드) | 클라우드 이전은 §11 |
+| 앱 ↔ 데이터 | **Mac 로컬 API 서버** (`ytsum serve`, 같은 Wi-Fi) | 나중에 데이터 소스만 교체 |
+| 요약 엔진 | **Claude Code CLI** (`claude -p`, 구독 요금제, Opus) | API 키·API 비용 없음 |
+| 보충 에이전트 | Claude Code의 **WebSearch / WebFetch** 도구 | 같은 구독으로 처리 |
+| 자막 추출 | ① `youtube-transcript-api` → ② **Aside CLI** (`aside repl`) 폴백 | 가정용 IP라 차단 위험 낮음 |
+| 대상 영상 | 채널 자동 감지: 일반 업로드만 / **공유로 예약: 라이브 다시보기·긴 영상·Shorts 모두** | |
+| 채널 첫 구독 | **최신 1편만 요약**, 나머지 기존 영상은 `skipped` | |
+| 플랫폼 | **iOS 전용** (Flutter), 무료 Apple ID | 7일마다 재설치 |
+| 알림 | 없음 | 터미널 출력 + 앱에서 확인 |
+| 요약 언어/분량 | 항상 한국어, 영상 길이에 비례 | |
+| 앱 MVP | 피드·상세·대기열·채널·**북마크** | 검색은 후속 |
+| 디자인 | SaaS 톤, 포인트 컬러 **인디고/바이올렛** | |
+| 비용 | **0원** (구독료 외) | |
+
+---
+
+## 4. 시스템 아키텍처 (로컬 단계)
+
+```
+ ┌─────────────── iPhone (같은 Wi-Fi) ───────────────┐
+ │  YouTube 앱 ──공유──▶ [Share Extension]            │
+ │                       (요약 예약 / 채널 구독)         │
+ │  [Flutter 앱] 피드·상세·대기열·채널·북마크            │
+ └──────────────┬──────────────────────┬────────────┘
+                │ HTTP + 토큰            │ HTTP + 토큰
+                ▼                       ▼
+ ┌──────────────────────── Mac ───────────────────────────┐
+ │  ytsum serve  (FastAPI, :8787)                           │
+ │     └─ 대기열 등록 / 요약 조회 / 북마크·읽음 / 채널 관리     │
+ │                    │                                     │
+ │                    ▼                                     │
+ │            SQLite  ~/.ytsum/ytsum.db  (WAL)              │
+ │                    ▲                                     │
+ │  $ ytsum sync ─────┘                                     │
+ │     1) 대기열 + RSS로 처리할 영상 수집                       │
+ │     2) 자막: youtube-transcript-api → aside repl 폴백       │
+ │     3) claude -p 로 요약 (구조화 JSON)                     │
+ │     4) 부족하면 claude -p + WebSearch로 보충                │
+ │     5) SQLite 저장, 터미널에 결과 표시                       │
+ └──────────────────────────────────────────────────────────┘
+```
+
+- `serve`와 `sync`는 **별개 프로세스**로 같은 SQLite 파일을 쓴다 → WAL 모드 + `busy_timeout`으로 동시 접근 처리
+- Mac이 꺼져 있거나 다른 네트워크면 앱·공유가 동작하지 않음 (로컬 단계의 알려진 한계, 클라우드 이전 때 해소)
+
+---
+
+## 5. CLI 설계 (`ytsum`)
+
+Python 3.12 + `uv`. **평소에는 `ytsum serve`(켜 두기)와 `ytsum sync`(필요할 때) 두 개만 쓴다.**
+
+| 명령 | 동작 |
+|------|------|
+| `ytsum serve` | 로컬 API 서버 실행 (앱·Share Extension 접속용) |
+| `ytsum sync` | ① 대기열(예약 영상·채널 구독) 처리 ② 구독 채널 RSS 새 영상 감지 → **전부 한 번에 배치 요약** |
+| `ytsum queue` | 대기 중인 예약·실패 영상 확인 |
+| `ytsum retry` | 실패한 영상을 대기열로 되돌림 |
+
+`sync` 옵션: `--dry-run`(처리 대상만 출력), `--limit N`(최대 편수), `--no-enrich`(보충 생략)
+
+보조 명령 (테스트·디버그용)
+
+| 명령 | 동작 |
+|------|------|
+| `ytsum add <URL> [--subscribe]` | 공유 시트 대신 CLI로 대기열에 등록 (앱 완성 전 테스트용) |
+| `ytsum summarize <URL> [--force]` | 대기열을 거치지 않고 1편 바로 요약 |
+| `ytsum channel list` / `remove <id>` | 채널 목록·삭제 |
+| `ytsum doctor` | 도구·DB·설정 점검 |
+
+**진행 표시:** 영상별 `자막 ✓ → 요약 ✓ → 보충 ✓ → 저장 ✓`, 끝에 성공/실패 요약.
+
+---
+
+## 6. ⭐ 요약 파이프라인 — 기술 설계
+
+### 6.1 처리 대상 수집
+1. **대기열 (최우선):** `share_requests`의 `pending` 항목
+   - `summarize`: 공유한 영상 → **필터 없이 처리** (라이브 다시보기·긴 영상·Shorts 모두)
+   - `subscribe`: 채널 등록 → 최신 1편 요약
+   - 이미 요약된 영상을 다시 공유하면 중복 처리하지 않고 `done`
+2. **새 영상 감지:** 채널별 RSS `https://www.youtube.com/feeds/videos.xml?channel_id={ID}`
+   - 키·쿼터 불필요, 채널당 최근 15개
+   - 자동 감지에서는 Shorts·라이브 제외
+   - 오랫동안 `sync`를 안 해서 15개 넘게 쌓였을 수 있음 → 마지막 확인 시각과 비교해 경고
+3. **(보조) CLI 직접 지정:** `ytsum summarize <URL>`
+
+배치 순서: 예약 영상 → 채널 새 영상. 사용량 한도로 멈추면 남은 항목은 대기열에 그대로 남는다.
+
+영상 메타데이터(제목, 길이, 설명란, 라이브 여부)는 oEmbed·RSS·영상 페이지에서 가져온다. (L1에서 방법 확정)
+
+### 6.2 자막 추출 — 폴백 체인
+
+| 단계 | 방법 | 비고 |
+|------|------|------|
+| T1 | `youtube-transcript-api` — 수동 자막 → 자동 생성 자막 (ko/en 우선) | 무료, 가장 빠름 |
+| T2 | **`aside repl`** — 영상 페이지를 열고 "스크립트 표시" 패널 텍스트를 읽음 | Playwright 스타일 JS, 에이전트 없이 결정적 실행, 120초 제한. Aside 앱의 **시크릿 창이 열려 있어야** 동작 |
+| T3 | 실패 처리 | `failed`로 기록, `ytsum retry`로 재시도 |
+
+- `TranscriptProvider` 인터페이스로 추상화
+- 자막이 아예 없는 영상: 설명란 + 제목만으로 요약하되 `confidence`를 낮게 표시
+
+### 6.3 요약 생성 — `claude -p`
+
+**호출 방식 (검증 완료)**
+```
+claude -p --model opus --tools "" --no-session-persistence --output-format json \
+  --system-prompt "<요약 규칙>" --json-schema '<스키마>'   # 입력은 stdin
+```
+- 결과는 응답 JSON의 `structured_output` 필드 (스키마 검증된 객체) → pydantic으로 한 번 더 검증, 실패 시 1회 재시도
+- 요약 단계는 도구 없음, 보충 단계만 `--tools "WebSearch,WebFetch"`
+- 참고: 호출당 시스템 오버헤드 약 7.5K 토큰(캐시됨)
+
+**전처리**
+- 자동 자막의 중복 문장·`[음악]` 태그 제거, 줄 병합
+- 함께 전달: 제목, 채널명, 설명란(챕터·링크), 길이, 업로드일, 라이브 여부
+
+**긴 영상·라이브 다시보기**
+- 대부분(~3시간)은 **한 번에** 처리
+- 자막이 매우 길면(약 15만 토큰 초과) **구간 분할 → 구간별 요약 → 통합 요약**, 설명란 챕터가 있으면 챕터 경계로 분할
+- 라이브 다시보기: "본론 위주, 채팅 응대·잡담 생략" 규칙 추가
+
+**분량 규칙:** ~10분: 섹션 2~3개 / 10~40분: 3~6개 / 40분~2시간: 5~10개 / 2시간+: 챕터 단위
+
+**출력 스키마 (초안)**
+```json
+{
+  "tldr": "3~5문장 한눈 요약",
+  "key_points": ["핵심 포인트 3~7개"],
+  "sections": [{ "title": "소주제", "body": "세부 내용 (마크다운)" }],
+  "keywords": ["태그"],
+  "content_type": "tutorial | news | review | talk | interview | live | vlog | other",
+  "gaps": [{ "reason": "visual_only | unclear_reference | low_quality_transcript | missing_context",
+             "detail": "무엇이 부족한지" }],
+  "confidence": 0.0
+}
+```
+
+### 6.4 부족한 내용 보충 — 에이전트 단계
+
+**트리거** (하나라도 해당): `gaps` 비어있지 않음 / 자막이 영상 길이 대비 비정상적으로 짧음 / `confidence` < 0.6
+
+- `claude -p`에 WebSearch / WebFetch만 허용해 한 번 더 실행
+- 입력: 1차 요약 JSON + gaps + 설명란 링크
+- 지시: 부족한 부분만 보강, 확인 안 되는 내용은 추측 금지, 참고 링크는 `sources`에 기록
+- 보강 섹션은 `enriched: true` → 앱에서 "🔎 보충됨" 배지
+- 영상당 보충 최대 1회
+
+### 6.5 구독 사용량 한도 대응
+- 한도 초과 응답을 감지하면 **즉시 멈추고** 남은 영상은 대기 상태로 유지 → 다음 `sync`에서 이어서 처리
+- `--limit`으로 한 번에 처리할 편수 조절, 영상별 처리 시간·자막 길이 기록
+
+### 6.6 처리 상태
+```
+pending → fetching_transcript → summarizing → (enriching) → done
+        ↘ skipped (자동 감지에서 제외된 영상)
+실패: failed (ytsum retry로 재시도)
+```
+- 단계 결과를 `~/.ytsum/cache/{videoId}/`에도 저장 → 중간에 끊겨도 자막을 다시 받지 않음
+
+---
+
+## 7. 데이터 모델 (SQLite)
+
+`~/.ytsum/ytsum.db`, 스키마는 `worker/src/ytsum/db/schema.sql`. 앱 실행 시 자동 적용(멱등).
+
+| 테이블 | 주요 컬럼 |
+|--------|----------|
+| `channels` | id, youtube_channel_id(unique), title, handle, thumbnail_url, is_active, last_checked_at |
+| `videos` | id, channel_id(null 허용), youtube_video_id(unique), title, description, published_at, duration_sec, thumbnail_url, is_live_archive, status, error, source(`rss`/`share`/`cli`) |
+| `transcripts` | video_id, language, method(`caption_manual`/`caption_auto`/`aside`), text, char_count |
+| `summaries` | video_id, tldr, key_points(JSON), sections(JSON), keywords(JSON), content_type, sources(JSON), enriched, confidence, model, processing_sec, is_read, is_bookmarked |
+| `share_requests` | id, kind(`summarize`/`subscribe`), url, youtube_video_id, title, thumbnail_url, status(`pending`/`processing`/`done`/`failed`), video_id, error, handled_at |
+
+- ID는 UUID 문자열(TEXT), 시각은 ISO 8601 UTC 문자열, JSON은 TEXT → 나중에 Postgres(`uuid`/`timestamptz`/`jsonb`)로 그대로 옮기기 쉬움
+- 같은 영상의 대기 중 요약 예약은 하나만 (부분 unique 인덱스)
+- 접근은 `Repository` 인터페이스 → 지금은 `SqliteRepository`, 클라우드 이전 때 구현체만 추가
+
+---
+
+## 8. 로컬 API (`ytsum serve`)
+
+FastAPI + uvicorn, 기본 포트 8787, 같은 Wi-Fi에서 접속 (`http://<Mac 이름>.local:8787`).
+
+| 메서드 | 경로 | 용도 |
+|--------|------|------|
+| GET | `/health` | 연결 확인 |
+| GET | `/summaries?cursor=&channel=&bookmarked=` | 피드 (최신순, 커서 페이지네이션) |
+| GET | `/summaries/{videoId}` | 요약 상세 |
+| PATCH | `/summaries/{videoId}` | 읽음·북마크 토글 |
+| GET / POST | `/queue` | 대기열 조회 / **예약 등록** (Share Extension이 호출) |
+| DELETE | `/queue/{id}` | 예약 취소 (`pending`만) |
+| GET / PATCH / DELETE | `/channels`, `/channels/{id}` | 채널 목록·활성 토글·삭제 |
+
+- 인증: `~/.ytsum/config`의 **고정 토큰**을 `Authorization: Bearer` 헤더로 (앱 설정에서 한 번 입력)
+- `POST /queue`는 URL만 받아 파싱·oEmbed 미리보기·중복 확인까지 처리하고 결과(`queued` / `already_queued` / `already_summarized`)를 반환
+- 선택 기능: `POST /sync` — 앱에서 Mac의 sync를 원격 실행 (L6 이후 검토)
+
+---
+
+## 9. iOS 앱 (Flutter)
+
+### 9.1 화면
+
+| 화면 | 내용 |
+|------|------|
+| 피드 (홈) | 최신 요약 카드 — 썸네일, 채널, 제목, TL;DR 2줄, 읽음 표시, 라이브 배지. 채널 필터 칩, 당겨서 새로고침 |
+| 요약 상세 | TL;DR 카드 → 핵심 포인트 → 섹션별 세부 내용 → 출처 → "YouTube에서 보기", 북마크 버튼 |
+| 대기열 (예약) | 예약한 영상·채널 목록 — 썸네일, 제목, 상태(대기/처리 중/실패). 스와이프로 **예약 취소**. "다음 `ytsum sync` 때 N개 처리 예정" |
+| 북마크 | 북마크한 요약 모아보기 |
+| 채널 관리 | 등록 채널 목록, 활성 토글, 삭제 |
+| 설정 | **서버 주소·토큰 입력**, 연결 테스트, 테마 |
+
+연결 실패 시 "Mac의 `ytsum serve`에 연결할 수 없습니다 (같은 Wi-Fi인지 확인)" 안내.
+
+### 9.2 로컬 네트워크 접속 관련 iOS 설정
+- `Info.plist`: `NSAppTransportSecurity > NSAllowsLocalNetworking = YES` (로컬 HTTP 허용), `NSLocalNetworkUsageDescription` (로컬 네트워크 권한 안내 문구)
+- 첫 접속 시 iOS가 "로컬 네트워크 접근 허용" 권한을 물어봄
+- 메인 앱과 Share Extension 모두 같은 설정 필요
+
+### 9.3 무료 Apple ID 제약과 대응
+
+| 제약 | 대응 |
+|------|------|
+| 앱 서명 7일 만료 | 주 1회 Xcode로 재설치 |
+| App Group 등 capability 제한 가능 | Share Extension이 메인 앱과 데이터 공유 없이 로컬 API를 직접 호출 (서버 주소·토큰은 익스텐션 자체 설정 화면에서 한 번 입력) |
+| 원격 푸시 불가 | 알림 기능 없음 → 영향 없음 |
+
+### 9.4 공유 연동 (Share Extension) — 핵심 등록 경로
+
+**흐름 예시: 라이브 다시보기 예약**
+1. YouTube 앱에서 라이브 다시보기 재생 → **공유**
+2. iOS 공유 시트에서 **YT Summary** 선택 (처음 한 번은 "더 보기"에서 즐겨찾기 추가)
+3. 썸네일·제목·채널 미리보기 + **[요약 예약]** / **[이 채널 구독]**
+4. [요약 예약] → `POST /queue` → "예약됨 · 다음 sync 때 요약됩니다" 표시 후 닫힘
+5. Mac에서 `ytsum sync` 실행 시 배치에 포함
+
+**구현**
+- 네이티브 Swift(SwiftUI) Share Extension — Flutter 엔진을 올리지 않아 가볍고 메모리 제한에 안전
+- 미리보기: YouTube oEmbed (키 불필요)
+- 중복: "이미 예약됨 / 이미 요약됨" 표시
+- Mac 연결 실패 시 오류 표시 + 재시도 버튼
+- 지원 URL: `youtu.be/{id}`, `youtube.com/watch?v=`, `/live/{id}`, `/shorts/{id}`, `/@handle`, `/channel/UC...`
+
+### 9.5 디자인 — "세련된 SaaS 느낌"
+- 레퍼런스: Linear, Vercel, Raycast / 포인트 컬러: **인디고·바이올렛**
+- 다크 모드 우선 + 라이트, 뉴트럴 그레이 + 단일 포인트 컬러
+- 타이포: Pretendard(한글) + Inter(영문·숫자)
+- 1px 보더, 미세한 그림자, 넉넉한 여백, 8pt 그리드, radius 12~16
+- 스켈레톤 로딩, 부드러운 전환, 햅틱 / 디자인 토큰은 `core/design_system`
+
+### 9.6 아키텍처 (Clean Architecture, feature-first)
+
+```
+app/lib/
+├── main.dart
+├── app/                    # 앱 루트, go_router, 테마
+├── core/
+│   ├── design_system/      # 토큰, 공통 위젯
+│   ├── network/            # API 클라이언트 (dio), 서버 주소·토큰
+│   ├── error/              # Failure / Exception 매핑
+│   └── utils/              # YouTube URL 파서 등
+└── features/
+    ├── feed/
+    │   ├── data/           # datasources(remote: 로컬 API), models(DTO), repositories(impl)
+    │   ├── domain/         # entities, repositories(interface), usecases
+    │   └── presentation/   # providers, pages, widgets
+    ├── summary/
+    ├── queue/
+    ├── bookmarks/
+    ├── channels/
+    └── settings/
+app/ios/ShareExtension/     # Swift Share Extension
+```
+- Riverpod(riverpod_generator), go_router, freezed + json_serializable, dio
+- 의존 방향: presentation → domain ← data
+- **클라우드 이전 대비:** 지금은 `LocalApiDataSource` 하나, 나중에 `SupabaseDataSource`를 추가하고 DI만 교체
+
+---
+
+## 10. 레포 구조
+
+```
+yt-summary/
+├── PLAN.md
+├── app/                       # Flutter (iOS) — L5에서 생성
+├── worker/                    # ytsum (Python 3.12, uv)
+│   ├── src/ytsum/
+│   │   ├── cli.py             # 명령 정의 (typer)
+│   │   ├── config.py
+│   │   ├── collect/           # 대기열·RSS 수집
+│   │   ├── transcript/        # TranscriptProvider: library / aside
+│   │   ├── summarize/         # claude -p 호출, 분할 요약, 보충
+│   │   ├── db/                # schema.sql, Repository, SqliteRepository
+│   │   └── api/               # ytsum serve (FastAPI) — L4
+│   ├── prompts/               # summarize.md, enrich.md, merge.md
+│   └── tests/
+└── supabase/                  # ⏸ 보류 — 클라우드 이전 때 참고용 (현재 미사용)
+```
+
+---
+
+## 11. 마일스톤
+
+### Phase L — 로컬 완성 (지금)
+
+| 단계 | 내용 | 완료 기준 |
+|------|------|----------|
+| L0 | 로컬 기반 | SQLite 스키마·`Repository`, `ytsum doctor`가 claude·aside·DB 모두 OK |
+| L1 | 단일 영상 요약 | `ytsum summarize <URL>` → 자막(T1/T2) → 요약 JSON → SQLite 저장. 2시간+ 라이브 다시보기 1편 포함 |
+| L2 | 대기열·sync 배치 | `ytsum add`로 넣은 예약 + 채널 RSS를 `ytsum sync` 한 번으로 처리, 한도 시 중단·재개 |
+| L3 | 보충 에이전트 | gaps 있는 영상에서 WebSearch 보충, 출처 저장 |
+| L4 | 로컬 API | `ytsum serve` — §8 엔드포인트, 토큰 인증, sync와 동시 실행 시 문제 없음 |
+| L5 | 앱 MVP | 피드·상세·대기열(예약 취소)·북마크·채널·설정, 디자인 시스템, 실기기에서 Mac API 접속 |
+| L6 | 공유 연동 | Share Extension → `POST /queue` → sync 배치 포함을 실기기에서 확인 |
+
+### Phase C — 클라우드 이전 (로컬 완료 후, 별도 계획 작성)
+- 저장소 이전(Supabase 등), SQLite → Postgres 데이터 이관
+- 앱·Share Extension 데이터 소스 교체, Mac 밖에서도 예약 가능하게
+- 보류 중인 작업: Supabase 프로젝트 설정·마이그레이션 적용, 신규 가입 차단
+
+## 12. 리스크
+
+| 리스크 | 대응 |
+|--------|------|
+| Claude 구독 사용량 한도 | 한도 감지 시 중단·재개, `--limit`, 긴 영상 분할 |
+| `claude -p` 출력 흔들림 | `--json-schema` + pydantic 검증 + 1회 재시도 |
+| 자막 라이브러리 차단·변경 | Aside 폴백, 로컬 캐시 |
+| Aside 연결 조건 (시크릿 창 필요) | `doctor`와 T2 실패 메시지에서 안내 |
+| 앱·공유가 Mac이 켜져 있고 같은 Wi-Fi일 때만 동작 | 로컬 단계의 알려진 한계 → Phase C에서 해소 |
+| `serve`·`sync` 동시 쓰기 | SQLite WAL + busy_timeout, 짧은 트랜잭션 |
+| 무료 Apple ID 제약 | L5 시작 전 Share Extension 서명·설치 검증 |
+| Xcode 15.4 / Flutter 3.27 노후 | L5 전에 업데이트 필요 (지금은 보류) |
+
+## 13. 현재 상태 (2026-12-03)
+
+**L0–L6 구현 완료** (시뮬레이터 기준). worker 테스트 176개 통과, ruff 통과, Swift ShareCore 단위·실서버 테스트 통과, Flutter 실서버 테스트 11개 통과.
+
+**실동작 검증 결과**
+- 요약: 19초 영상, 18분 강의, 3시간 라이브 다시보기(자동 자막 16만 자 → 12개 섹션, 144초), Google I/O '24 기조연설 1시간 52분(보충 포함 76초)
+- 보충 에이전트: WebSearch/WebFetch로 섹션 보충과 출처 저장 확인 (`--allowedTools` 필요)
+- 채널 구독: 3Blue1Brown 구독 → RSS sync에서 최신 1편만 요약
+- 앱(iPhone 15 Pro 시뮬레이터, 실서버 모드): 설정의 토큰 저장과 연결 테스트, 피드, 상세(TL;DR·섹션·보충 아이콘), 읽음 처리, 북마크 토글과 북마크 탭, 대기열, 채널 관리
+- 공유: Safari → 공유 시트 → YT Summary → 첫 실행 서버 설정 → 미리보기 → "요약 예약" → `POST /queue` 201 → `ytsum sync`가 처리 → 피드 반영
+
+**검증 중 고친 버그**
+- `ytsum serve`에서 간헐적 500: 요청별 SQLite 연결을 만든 스레드와 쓰는 스레드가 달라 생긴 오류 → `check_same_thread=False`
+- 공유·CLI 영상의 채널명 누락("채널 없음") → `videos.channel_title` 컬럼과 자동 마이그레이션 추가, `ytsum backfill-channels`로 기존 데이터 보정
+
+**알려진 한계**
+- Aside 자막 폴백은 실제 호출에서 미검증 (시크릿 창에서 "Profile not connected")
+- 실기기 설치 미검증: Xcode 15.4에서는 시뮬레이터 빌드만 확인. 시뮬레이터 빌드에는 앱 아이콘을 넣지 않음 (actool 오류 우회)
+- 앱은 서버 오류 상태를 자동으로 다시 불러오지 않음. "다시 시도"를 눌러야 함
+
+**보류 (Phase C)**
+- Supabase: CLI 3.5.0 설치, 프로젝트 link까지 완료, 마이그레이션 **미적용**
+- Xcode·Flutter 업데이트, 무료 Apple ID로 실기기 Share Extension 검증

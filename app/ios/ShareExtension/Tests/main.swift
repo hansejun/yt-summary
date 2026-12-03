@@ -1,0 +1,72 @@
+// ShareCore.swift 로직 테스트 (XCTest 없이 swiftc로 실행)
+// 실행: ios/ShareExtension/Tests/run.sh
+import Foundation
+
+var failures = 0
+func check(_ cond: Bool, _ name: String, line: Int = #line) {
+    if cond { print("ok   \(name)") } else { print("FAIL \(name) (line \(line))"); failures += 1 }
+}
+func link(_ s: String) -> YouTubeLink? { YouTubeLinkParser.firstLink(in: s) }
+
+// URL 추출
+check(link("https://youtu.be/dQw4w9WgXcQ?si=abc")?.videoID == "dQw4w9WgXcQ", "youtu.be")
+check(link("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s")?.videoID == "dQw4w9WgXcQ", "watch")
+check(link("https://m.youtube.com/watch?v=dQw4w9WgXcQ")?.videoID == "dQw4w9WgXcQ", "m.youtube")
+check(link("https://www.youtube.com/live/abcDEF12345?feature=share")?.videoID == "abcDEF12345", "live")
+check(link("https://youtube.com/shorts/abcDEF12345")?.videoID == "abcDEF12345", "shorts")
+check(link("https://www.youtube.com/@some_handle")?.isChannel == true, "@handle")
+check(link("https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv")?.isChannel == true, "channel")
+check(link("영상 보세요 https://youtu.be/dQw4w9WgXcQ 재밌어요.")?.videoID == "dQw4w9WgXcQ", "텍스트 속 URL")
+check(link("(https://youtu.be/dQw4w9WgXcQ).")?.videoID == "dQw4w9WgXcQ", "끝 구두점")
+check(link("youtu.be/dQw4w9WgXcQ")?.videoID == "dQw4w9WgXcQ", "스킴 생략")
+check(link("https://example.com/watch?v=dQw4w9WgXcQ") == nil, "다른 도메인")
+check(link("https://notyoutube.com/watch?v=dQw4w9WgXcQ") == nil, "유사 도메인")
+check(link("https://www.youtube.com/") == nil, "홈")
+check(link("https://www.youtube.com/watch") == nil, "v 없음")
+check(link("hello") == nil, "일반 텍스트")
+
+// 설정
+check(ServerConfig(server: "192.168.0.5:8787", token: "t").baseURL?.absoluteString == "http://192.168.0.5:8787", "스킴 보정")
+check(ServerConfig(server: "http://mac.local:8787/", token: "t").baseURL?.absoluteString == "http://mac.local:8787", "끝 슬래시")
+check(!ServerConfig(server: "", token: "t").isComplete, "서버 비어있음")
+check(!ServerConfig(server: "http://x", token: " ").isComplete, "토큰 비어있음")
+let suite = UserDefaults(suiteName: "ytsum.test.\(UUID().uuidString)")!
+let store = ConfigStore(defaults: suite)
+check(store.load() == ServerConfig(server: ServerConfig.defaultServer, token: ""), "기본값")
+store.save(ServerConfig(server: " http://a:1 ", token: " tok "))
+check(store.load() == ServerConfig(server: "http://a:1", token: "tok"), "저장/로드")
+
+// 요청 생성
+let cfg = ServerConfig(server: "http://127.0.0.1:8787/", token: "secret")
+let req = QueueClient.makeRequest(config: cfg, sharedText: "https://youtu.be/dQw4w9WgXcQ", kind: .subscribe)!
+check(req.url?.absoluteString == "http://127.0.0.1:8787/queue", "요청 URL")
+check(req.httpMethod == "POST", "POST")
+check(req.value(forHTTPHeaderField: "Authorization") == "Bearer secret", "Bearer")
+check(req.timeoutInterval == 10, "타임아웃 10s")
+let body = try! JSONSerialization.jsonObject(with: req.httpBody!) as! [String: String]
+check(body == ["url": "https://youtu.be/dQw4w9WgXcQ", "kind": "subscribe"], "본문")
+check(QueueClient.makeRequest(config: ServerConfig(server: "", token: "t"), sharedText: "x", kind: .summarize) == nil, "잘못된 서버 주소")
+
+// 응답 매핑
+func map(_ code: Int, _ json: String, _ kind: QueueKind = .summarize) -> QueueOutcome {
+    QueueResponseMapper.map(statusCode: code, data: json.data(using: .utf8)!, kind: kind)
+}
+check(map(201, #"{"result":"queued","item":null}"#).message == "예약됨 · 다음 sync 때 요약됩니다", "queued")
+check(map(201, #"{"result":"queued"}"#).status == .success, "queued 상태")
+check(map(201, #"{"result":"already_queued"}"#).message == "이미 예약된 영상입니다", "already_queued")
+check(map(201, #"{"result":"already_summarized","video_id":"x"}"#).message == "이미 요약된 영상입니다", "already_summarized")
+check(map(401, #"{"error":{"code":"unauthorized","message":"x"}}"#).message == "토큰이 올바르지 않습니다", "401")
+let o422 = map(422, #"{"error":{"code":"invalid_request","message":"영상 URL이 아닙니다"}}"#)
+check(o422.message == "영상 URL이 아닙니다" && !o422.retryable, "422 서버 메시지")
+check(map(500, "garbage").retryable, "500 재시도")
+let net = QueueResponseMapper.mapNetworkError(URLError(.timedOut))
+check(net.message == "Mac의 ytsum serve에 연결할 수 없습니다 (같은 Wi-Fi인지 확인)" && net.retryable, "네트워크 오류")
+
+// oEmbed
+check(OEmbed.makeURL(for: URL(string: "https://youtu.be/abc?x=1&y=2")!)?.absoluteString.contains("oembed?url=") == true, "oEmbed URL")
+let p = OEmbed.parse(#"{"title":"제목","author_name":"채널","thumbnail_url":"https://i.ytimg.com/vi/x/hqdefault.jpg"}"#.data(using: .utf8)!)
+check(p?.title == "제목" && p?.channel == "채널" && p?.thumbnailURL != nil, "oEmbed 파싱")
+check(OEmbed.parse("not json".data(using: .utf8)!) == nil, "oEmbed 실패")
+
+print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
+exit(failures == 0 ? 0 : 1)

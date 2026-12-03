@@ -1,0 +1,18 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Supabase 로컬
+supabase/.temp/
+supabase/.branches/
+
+# macOS
+.DS_Store
