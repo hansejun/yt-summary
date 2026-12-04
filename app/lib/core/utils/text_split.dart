@@ -1,4 +1,5 @@
 /// 요약 문단을 읽기 좋게 나누는 도우미.
+library;
 
 /// 문장 끝(. ! ? 。 뒤에 공백) 기준으로 나눈다. `1.5`처럼 공백 없는 마침표는 나누지 않는다.
 List<String> splitSentences(String text) {

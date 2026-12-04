@@ -2,6 +2,7 @@ import '../../../features/channels/data/models/channel_dto.dart';
 import '../../../features/queue/data/models/queue_dto.dart';
 import '../../../features/summary/data/models/summary_dto.dart';
 import '../../../features/summary/domain/entities/summary.dart';
+import '../../../features/youtube/domain/entities/youtube.dart';
 import '../../error/failure.dart';
 import '../../utils/youtube_url.dart';
 import '../app_backend.dart';
@@ -243,6 +244,189 @@ class FakeDataSource implements AppBackend {
     for (final s in _summaries) {
       if (s['channel_id'] == id) s['channel_id'] = null;
     }
+  }
+
+  // ---- YouTube (가짜 카탈로그) ----
+
+  /// 앱에 등록되지 않은 검색용 가짜 채널.
+  static const _extraChannels = [
+    {
+      'youtube_channel_id': 'UCYO_jab_esuFRV4b17AJtAw',
+      'title': '3Blue1Brown',
+      'handle': '@3blue1brown',
+      'description': '수학을 그림으로 설명하는 채널',
+      'subscriber_count': 7000000,
+    },
+    {
+      'youtube_channel_id': 'UCUpJs89fSBXNolQGOYKn0YQ',
+      'title': '노마드 코더',
+      'handle': '@nomadcoders',
+      'description': '코딩 강의',
+      'subscriber_count': 500000,
+    },
+  ];
+
+  /// 한 페이지 크기 (더 불러오기 확인용으로 작게).
+  static const fakeVideoPageSize = 6;
+
+  Map<String, dynamic>? _channelByYoutubeId(String ytId) => _channels
+      .cast<Map<String, dynamic>?>()
+      .firstWhere((c) => c!['youtube_channel_id'] == ytId, orElse: () => null);
+
+  RegisteredRef? _registeredRef(String ytId) {
+    final c = _channelByYoutubeId(ytId);
+    return c == null
+        ? null
+        : RegisteredRef(id: c['id'] as String, isActive: c['is_active'] as bool);
+  }
+
+  @override
+  Future<List<ChannelSearchResult>> searchChannels(String query) async {
+    await _delay();
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final all = [
+      for (final c in _channels)
+        {
+          'youtube_channel_id': c['youtube_channel_id'],
+          'title': c['title'],
+          'handle': c['handle'],
+          'description': null,
+          'subscriber_count': 120000,
+        },
+      ..._extraChannels,
+    ];
+    return [
+      for (final c in all)
+        if ((c['title'] as String).toLowerCase().contains(q) ||
+            ((c['handle'] as String?) ?? '').toLowerCase().contains(q))
+          ChannelSearchResult(
+            youtubeChannelId: c['youtube_channel_id'] as String,
+            title: c['title'] as String,
+            handle: c['handle'] as String?,
+            description: c['description'] as String?,
+            subscriberCount: c['subscriber_count'] as int?,
+            registered: _registeredRef(c['youtube_channel_id'] as String),
+          ),
+    ];
+  }
+
+  /// 채널마다 일반 영상 10편 + 라이브 3편(마지막 1편은 예정 라이브). 등록 채널의 요약도 포함한다.
+  List<YoutubeVideo> _catalog(String ytChannelId) {
+    final ch = _channelByYoutubeId(ytChannelId);
+    final out = <YoutubeVideo>[];
+    if (ch != null) {
+      for (final s in _summaries.where((s) => s['channel_id'] == ch['id'])) {
+        final id = s['youtube_video_id'] as String;
+        out.add(YoutubeVideo(
+          youtubeVideoId: id,
+          title: s['title'] as String,
+          url: 'https://www.youtube.com/watch?v=$id',
+          thumbnailUrl: s['thumbnail_url'] as String?,
+          publishedAt: DateTime.tryParse(s['published_at'] as String? ?? ''),
+          durationSec: s['duration_sec'] as int?,
+          kind: s['is_live_archive'] == true
+              ? YoutubeVideoKind.live
+              : YoutubeVideoKind.video,
+          available: true,
+          state: YoutubeVideoState.summarized,
+          videoId: s['video_id'] as String,
+        ));
+      }
+    }
+    final tag = ytChannelId.substring(2, 6);
+    for (var i = 0; i < 13; i++) {
+      final live = i >= 10;
+      final id = 'f${tag}v${i.toString().padLeft(5, '0')}'.substring(0, 11);
+      out.add(YoutubeVideo(
+        youtubeVideoId: id,
+        title: live ? '가짜 라이브 ${i - 9}' : '가짜 영상 ${i + 1}',
+        url: 'https://www.youtube.com/watch?v=$id',
+        publishedAt: _now.subtract(Duration(days: i + 1)),
+        durationSec: live ? 7200 : 600 + i * 60,
+        kind: live ? YoutubeVideoKind.live : YoutubeVideoKind.video,
+        available: i != 12,
+        state: i == 2 ? YoutubeVideoState.skipped : YoutubeVideoState.fresh,
+      ));
+    }
+    // 대기열에 있으면 queued
+    final queued = _queue
+        .where((q) => q['status'] == 'pending' || q['status'] == 'processing')
+        .map((q) => q['youtube_video_id'])
+        .toSet();
+    return [
+      for (final v in out)
+        v.state != YoutubeVideoState.summarized && queued.contains(v.youtubeVideoId)
+            ? v.withState(YoutubeVideoState.queued)
+            : v,
+    ];
+  }
+
+  @override
+  Future<YoutubeVideoPage> channelVideos(
+    String youtubeChannelId, {
+    required YoutubeVideoFilter filter,
+    String? pageToken,
+  }) async {
+    await _delay();
+    final wanted = filter == YoutubeVideoFilter.live
+        ? YoutubeVideoKind.live
+        : YoutubeVideoKind.video;
+    final items =
+        _catalog(youtubeChannelId).where((v) => v.kind == wanted).toList();
+    final start = int.tryParse(pageToken ?? '') ?? 0;
+    final end = (start + fakeVideoPageSize).clamp(0, items.length);
+    final known = _channelByYoutubeId(youtubeChannelId);
+    final extra = _extraChannels.cast<Map<String, Object?>?>().firstWhere(
+        (c) => c!['youtube_channel_id'] == youtubeChannelId,
+        orElse: () => null);
+    return YoutubeVideoPage(
+      channel: pageToken != null
+          ? null
+          : YoutubeChannelInfo(
+              youtubeChannelId: youtubeChannelId,
+              title: (known?['title'] ?? extra?['title'] ?? youtubeChannelId)
+                  as String,
+              handle: (known?['handle'] ?? extra?['handle']) as String?,
+              registered: _registeredRef(youtubeChannelId),
+            ),
+      items: items.sublist(start.clamp(0, items.length), end),
+      nextPageToken: end < items.length ? '$end' : null,
+    );
+  }
+
+  @override
+  Future<AddChannelResult> addChannel(String youtubeChannelId,
+      {required bool autoCollect}) async {
+    await _delay();
+    final existing = _channelByYoutubeId(youtubeChannelId);
+    if (existing != null) {
+      if (autoCollect && existing['is_active'] != true) {
+        existing['is_active'] = true;
+        return AddChannelResult(
+            outcome: AddChannelOutcome.activated,
+            channelId: existing['id'] as String);
+      }
+      return AddChannelResult(
+          outcome: AddChannelOutcome.exists, channelId: existing['id'] as String);
+    }
+    final extra = _extraChannels.cast<Map<String, Object?>?>().firstWhere(
+        (c) => c!['youtube_channel_id'] == youtubeChannelId,
+        orElse: () => null);
+    if (extra == null) throw const NotFoundFailure('채널을 찾을 수 없습니다');
+    _seq++;
+    final id = 'c0000000-0000-4000-8000-${_seq.toString().padLeft(12, '0')}';
+    _channels.add({
+      'id': id,
+      'youtube_channel_id': youtubeChannelId,
+      'title': extra['title'],
+      'handle': extra['handle'],
+      'thumbnail_url': null,
+      'is_active': autoCollect,
+      'last_checked_at': null,
+      'summary_count': 0,
+    });
+    return AddChannelResult(outcome: AddChannelOutcome.added, channelId: id);
   }
 
   /// 시연 기준 시각 (테스트 보조).

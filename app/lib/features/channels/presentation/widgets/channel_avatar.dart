@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_system/tokens.dart';
+import '../../../../core/design_system/widgets.dart';
 import '../../domain/entities/channel.dart';
 
 /// 채널 머리글자 아바타 (수집 중이면 포인트 그라디언트).
@@ -11,24 +12,64 @@ class ChannelAvatar extends StatelessWidget {
   final double size;
 
   @override
+  Widget build(BuildContext context) => InitialAvatar(
+        title: channel.title,
+        highlighted: channel.isActive,
+        size: size,
+      );
+}
+
+/// 제목 첫 글자 아바타. [imageUrl]이 있으면 이미지를 보여준다.
+class InitialAvatar extends StatelessWidget {
+  const InitialAvatar({
+    super.key,
+    required this.title,
+    this.highlighted = true,
+    this.size = 40,
+    this.imageUrl,
+  });
+
+  final String title;
+  final bool highlighted;
+  final double size;
+  final String? imageUrl;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Container(
+    final radius = BorderRadius.circular(size * 0.3);
+    final initial = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: channel.isActive ? AppAccent.gradient : null,
-        color: channel.isActive ? null : c.surfaceAlt,
-        borderRadius: BorderRadius.circular(size * 0.3),
+        gradient: highlighted ? AppAccent.gradient : null,
+        color: highlighted ? null : c.surfaceAlt,
+        borderRadius: radius,
       ),
       child: Text(
-        channel.title.isEmpty ? '?' : channel.title.characters.first,
+        title.isEmpty ? '?' : title.characters.first,
         style: TextStyle(
-          color: channel.isActive ? Colors.white : c.textTertiary,
+          color: highlighted ? Colors.white : c.textTertiary,
           fontWeight: FontWeight.w700,
           fontSize: size * 0.4,
         ),
+      ),
+    );
+    final url = imageUrl;
+    if (url == null || url.isEmpty || !ThumbnailImage.networkImagesEnabled) {
+      return initial;
+    }
+    return ClipRRect(
+      borderRadius: radius,
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => initial,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : initial,
       ),
     );
   }

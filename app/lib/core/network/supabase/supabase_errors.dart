@@ -69,6 +69,8 @@ Failure _fromFunction(FunctionException e) {
       return NotFoundFailure(message ?? '대상을 찾을 수 없습니다.');
     case 409:
       return ConflictFailure(message ?? '현재 상태에서는 처리할 수 없습니다.');
+    case 429:
+      return ServerFailure(message ?? '요청이 너무 많습니다. 잠시 후 다시 시도하세요.');
     case 400:
     case 422:
       return message == null

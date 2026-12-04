@@ -456,6 +456,11 @@
       "verify_jwt": false,
       "entrypoint": "./functions/intake/index.ts",
     },
+    "youtube": {
+      "enabled": true,
+      "verify_jwt": false,
+      "entrypoint": "./functions/youtube/index.ts",
+    },
   },
 
   "edge_runtime": {

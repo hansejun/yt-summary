@@ -14,10 +14,13 @@ import '../features/queue/presentation/pages/queue_page.dart';
 import '../features/queue/presentation/queue_providers.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
 import '../features/summary/presentation/pages/summary_detail_page.dart';
+import '../features/youtube/presentation/pages/channel_search_page.dart';
+import '../features/youtube/presentation/pages/youtube_channel_page.dart';
 
 final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-/// go_router 설정. 하단 탭 5개(피드/대기열/채널/북마크/설정) + 루트 스택(요약 상세, 채널 상세).
+/// go_router 설정. 하단 탭 5개(피드/대기열/채널/북마크/설정) + 루트 스택
+/// (요약 상세, 채널 상세, YouTube 채널 검색, YouTube 채널 영상 목록).
 ///
 /// [isLoggedIn]이 false면 항상 `/login`으로 보내고, 로그인 상태에서 `/login`이면 피드로 보낸다.
 /// 로그인 메일 링크(`com.hansejun.ytsummary://login-callback?...`)가 라우트로 들어와도
@@ -97,6 +100,25 @@ GoRouter buildRouter({
           pageBuilder: (context, state) => CupertinoPage(
             key: state.pageKey,
             child: ChannelDetailPage(channelId: state.pathParameters['id']!),
+          ),
+        ),
+        GoRoute(
+          path: '/channels/search',
+          parentNavigatorKey: _rootKey,
+          pageBuilder: (context, state) => CupertinoPage(
+            key: state.pageKey,
+            child: const ChannelSearchPage(),
+          ),
+        ),
+        GoRoute(
+          path: '/yt/:ucid',
+          parentNavigatorKey: _rootKey,
+          pageBuilder: (context, state) => CupertinoPage(
+            key: state.pageKey,
+            child: YoutubeChannelPage(
+              youtubeChannelId: state.pathParameters['ucid']!,
+              initialTitle: state.uri.queryParameters['title'],
+            ),
           ),
         ),
       ],

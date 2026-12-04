@@ -177,6 +177,9 @@ class ThumbnailImage extends StatelessWidget {
   @visibleForTesting
   static bool disableNetworkImages = false;
 
+  /// 다른 위젯(아바타 등)이 같은 스위치를 따르도록 읽기 전용으로 노출.
+  static bool get networkImagesEnabled => !disableNetworkImages;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;

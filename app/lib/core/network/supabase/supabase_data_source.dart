@@ -6,6 +6,8 @@ import '../../../features/channels/data/models/channel_dto.dart';
 import '../../../features/queue/data/models/queue_dto.dart';
 import '../../../features/summary/data/models/summary_dto.dart';
 import '../../../features/summary/domain/entities/summary.dart';
+import '../../../features/youtube/data/models/youtube_dto.dart';
+import '../../../features/youtube/domain/entities/youtube.dart';
 import '../../error/failure.dart';
 import '../app_backend.dart';
 import 'feed_cursor.dart';
@@ -14,7 +16,7 @@ import 'supabase_errors.dart';
 /// Supabase(Postgres + Edge Function) 구현. docs/api.md의 계약을 그대로 만족한다.
 ///
 /// 읽기·수정은 RLS가 적용된 `summary_feed` / `channel_list` 뷰와 테이블을 직접 조회하고,
-/// 예약 추가만 Edge Function `intake`를 호출한다.
+/// 예약 추가는 Edge Function `intake`, YouTube 검색·영상 목록·채널 등록은 `youtube`를 호출한다.
 class SupabaseDataSource implements AppBackend {
   SupabaseDataSource(this._client);
   final SupabaseClient _client;
@@ -208,6 +210,51 @@ class SupabaseDataSource implements AppBackend {
             await _client.from('channels').delete().eq('id', id).select('id');
         if (deleted.isEmpty) throw const NotFoundFailure('채널을 찾을 수 없습니다.');
       });
+
+  // ---- YouTube (Edge Function `youtube`) ----
+  Future<Map<String, dynamic>> _youtube(Map<String, dynamic> body) async {
+    final token = _client.auth.currentSession?.accessToken;
+    if (token == null) throw const UnauthorizedFailure();
+    final res = await _client.functions.invoke(
+      'youtube',
+      method: HttpMethod.post,
+      headers: {'Authorization': 'Bearer $token'},
+      body: body,
+    );
+    var data = res.data;
+    if (data is String) data = jsonDecode(data);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('JSON 객체가 아닙니다');
+    }
+    return data;
+  }
+
+  @override
+  Future<List<ChannelSearchResult>> searchChannels(String query) =>
+      guardSupabase(() async => channelSearchFromJson(
+          await _youtube({'action': 'search_channels', 'q': query})));
+
+  @override
+  Future<YoutubeVideoPage> channelVideos(
+    String youtubeChannelId, {
+    required YoutubeVideoFilter filter,
+    String? pageToken,
+  }) =>
+      guardSupabase(() async => youtubeVideoPageFromJson(await _youtube({
+            'action': 'channel_videos',
+            'channel_id': youtubeChannelId,
+            'filter': filter.name,
+            if (pageToken != null) 'page_token': pageToken,
+          })));
+
+  @override
+  Future<AddChannelResult> addChannel(String youtubeChannelId,
+          {required bool autoCollect}) =>
+      guardSupabase(() async => addChannelResultFromJson(await _youtube({
+            'action': 'add_channel',
+            'channel_id': youtubeChannelId,
+            'auto_collect': autoCollect,
+          })));
 }
 
 /// 정렬 → `summary_feed` 정렬 컬럼.

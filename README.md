@@ -4,7 +4,9 @@ YouTube 영상을 한국어로 요약해 아이폰 앱에서 읽는 개인용 �
 
 - **`app/`** — Flutter iOS 앱. 요약 피드·채널·북마크를 보고, 공유 시트로 요약을 예약합니다.
 - **`worker/`** — Mac에서 도는 Python CLI `ytsum`. 대기열과 구독 채널의 새 영상을 `claude -p`로 요약합니다.
-- **`supabase/`** — 데이터 저장소(Postgres + RLS)와 공유 예약용 Edge Function `intake`.
+- **`supabase/`** — 데이터 저장소(Postgres + RLS)와 Edge Function 2개.
+  - `intake`: 공유 시트·앱의 요약 예약
+  - `youtube`: 채널 검색·채널 영상 목록·채널 추가 (YouTube Data API 프록시, API 키는 서버에만 보관)
 
 ```
 아이폰 공유 시트 ──▶ Supabase intake ──▶ 대기열
@@ -27,6 +29,7 @@ Mac launchd (2시간마다) ──▶ ytsum sync ──┤── 구독 채널 R
   - "예약됨"이 뜨면 끝입니다. 셀룰러에서도 동작합니다.
 - 채널 페이지를 공유하면 **이 채널 구독**을 누를 수 있습니다.
 - Mac에서 직접 넣으려면: `ytsum add <YouTube URL>`
+- 앱에서 채널을 검색해 영상을 골라 예약할 수도 있습니다 (아래 **채널 검색·영상 골라 요약**).
 
 ### 2. 요약은 자동으로 만들어집니다
 - Mac이 **2시간마다** `ytsum sync`를 실행해 예약한 영상과 구독 채널의 새 영상을 요약합니다.
@@ -42,6 +45,8 @@ Mac launchd (2시간마다) ──▶ ytsum sync ──┤── 구독 채널 R
 | 업로드 날짜 | 카드 하단 `2026.11.15 업로드 · 16시간 전 요약`, 상세 화면 상단 칩 |
 | 요약 삭제 | 피드 카드를 **왼쪽으로 밀기**, 또는 상세 화면 `…` → **요약 삭제** |
 | 채널 관리 | **채널** 탭 → 채널 선택 |
+| 채널 검색·추가 | **채널** 탭 우측 상단 🔍 → 이름이나 @핸들로 검색 → **+** |
+| 영상 골라 요약 | 검색 결과에서 채널 선택, 또는 채널 상세 우측 상단 🎞 버튼 → 영상의 **요약** |
 | 자동 수집 켜기/끄기 | 채널 상세의 **자동 수집** 토글 |
 | 라이브 포함 | 채널 상세의 **라이브도 대기열에 넣기** 토글 (채널별) |
 | 채널 이름 변경 | 채널 상세 `…` → **이름 변경** (**원래 이름으로**로 되돌리기) |
@@ -52,6 +57,25 @@ Mac launchd (2시간마다) ──▶ ytsum sync ──┤── 구독 채널 R
 - 삭제한 요약은 자동 수집이 다시 요약하지 않습니다. 같은 영상을 **다시 공유하면** 새로 요약됩니다.
 - **라이브 포함**은 켠 뒤 새로 발견된 라이브부터 적용됩니다. 이미 건너뛴 지난 라이브는 다시 넣지 않습니다. 필요하면 공유로 직접 예약하세요.
 - 채널 이름을 바꾸면 피드 카드의 채널명도 바뀝니다. YouTube 원래 이름은 채널 상세에 함께 표시됩니다.
+
+### 4. 채널 검색·영상 골라 요약
+채널 탭 우측 상단 **검색**에서 YouTube 채널을 찾습니다. 입력 후 키보드의 **검색**을 눌러야 검색됩니다(한도 절약).
+
+- **+ (채널 추가)** 를 누르면 방식을 고릅니다.
+  - **자동 수집으로 추가**: 다음 sync부터 새 영상을 자동 요약합니다. 처음에는 최신 영상 1편만 요약합니다.
+  - **영상만 골라서 요약**: 자동 수집 없이 추가합니다. 원하는 영상만 직접 요약합니다.
+- 채널을 누르면 **일반 영상 / 라이브** 탭으로 최근 영상이 보입니다. 쇼츠는 제외됩니다.
+  - 영상마다 상태가 표시됩니다: 요약됨 / 대기 중 / 처리 중 / 건너뜀 / 실패.
+  - **요약**(또는 **다시 요약**)을 누르면 대기열에 들어가고, 다음 sync 때 요약됩니다.
+  - 추가하지 않은 채널의 영상을 요약하면, 채널이 **자동 수집 없이** 함께 추가됩니다(피드에 채널명이 붙도록).
+  - 진행 중·예정 라이브는 끝난 뒤에 요약할 수 있습니다.
+  - 목록 끝의 **더 보기**로 이전 영상을 불러옵니다.
+- 이미 등록된 채널은 검색 결과에 **자동 수집** 또는 **추가됨**으로 표시됩니다.
+
+YouTube API 한도 (태평양 자정 = 한국 시간 오후 4시(서머타임 기간) 또는 5시에 초기화):
+- 채널 검색: 하루 **100회**.
+- 영상 목록·채널 추가: 하루 1만 단위 중 1~2단위씩이라 개인 사용으로는 넉넉합니다.
+- 한도를 넘으면 앱에 "오늘 YouTube API 한도를 다 썼어요" 안내가 나옵니다.
 
 ---
 
@@ -122,10 +146,98 @@ supabase db push --linked --yes          # supabase/migrations/ 적용
 
 ---
 
+## 처음 셋업하기
+
+다른 Mac·계정에서 처음부터 구성하는 순서입니다. 비밀값은 모두 레포 밖(`~/.ytsum/`, gitignore 파일, Supabase secrets)에 둡니다.
+
+### 0. 준비물
+- macOS + Xcode, [Flutter](https://docs.flutter.dev/get-started/install) (iOS 빌드)
+- [uv](https://docs.astral.sh/uv/) (Python 3.12+)
+- [Claude Code](https://claude.com/claude-code) CLI (`claude -p`로 요약)
+- [Supabase CLI](https://supabase.com/docs/guides/cli), [Deno](https://deno.com/) (함수 테스트용)
+- Google Cloud 계정 (YouTube Data API 키)
+- 선택: Aside CLI (자막 폴백)
+
+### 1. Supabase 프로젝트
+```bash
+supabase login
+supabase link --project-ref <project-ref>
+supabase db push --linked                 # supabase/migrations/ 적용
+```
+대시보드에서 설정합니다.
+- **Authentication → Sign In / Providers**: 이메일만 켜고 **Allow new users to sign up**은 끕니다.
+- **Authentication → Users → Add user**: 본인 이메일로 사용자 1명을 만듭니다(비밀번호 없이, Auto Confirm).
+- **Authentication → URL Configuration → Redirect URLs**: `com.hansejun.ytsummary://login-callback` 추가.
+- **SQL Editor**: 본인을 앱 소유자로 등록합니다. 소유자만 데이터에 접근할 수 있습니다.
+  ```sql
+  insert into public.app_owner (user_id)
+  select id from auth.users where email = '<본인 이메일>';
+  ```
+
+### 2. YouTube Data API 키
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 프로젝트를 만들거나 고릅니다.
+2. **API 및 서비스 → 라이브러리**에서 **YouTube Data API v3**를 **사용 설정**합니다.
+3. **API 및 서비스 → 사용자 인증 정보 → 사용자 인증 정보 만들기 → API 키**.
+4. 만든 키의 **API 제한사항**을 **YouTube Data API v3**만 허용하도록 제한합니다.
+   - 키는 Edge Function(서버)에서만 쓰므로 앱이나 레포에는 넣지 않습니다.
+   - 애플리케이션 제한은 "없음"으로 둡니다. Edge Function의 호출 IP가 고정되지 않기 때문입니다.
+5. 공개 데이터만 읽으므로 OAuth 동의 화면이나 결제 등록은 필요 없습니다.
+
+### 3. Edge Function 시크릿·배포
+셸 기록에 값이 남지 않도록 임시 파일로 등록하고 바로 지웁니다.
+```bash
+umask 077
+python3 -c 'import secrets;print("INTAKE_TOKEN=" + secrets.token_urlsafe(32))' > /tmp/ytsum-secrets.env
+printf 'YOUTUBE_API_KEY=%s\n' "$(pbpaste)" >> /tmp/ytsum-secrets.env   # API 키를 클립보드에 복사해 둔 상태에서
+supabase secrets set --env-file /tmp/ytsum-secrets.env
+supabase functions deploy intake
+supabase functions deploy youtube
+```
+- `SUPABASE_URL`, 서비스 키는 Supabase가 함수에 자동으로 넣어 줍니다.
+- `INTAKE_TOKEN` 값은 4단계의 `~/.ytsum/config.json`에도 같은 값으로 넣은 뒤 임시 파일을 지웁니다(`rm /tmp/ytsum-secrets.env`).
+- 키를 바꿀 때는 `supabase secrets set --env-file …`만 다시 실행하면 됩니다(재배포 불필요).
+- 등록 여부 확인: `supabase secrets list` (값 대신 해시만 표시).
+
+### 4. worker (`ytsum`)
+```bash
+mkdir -p ~/.ytsum && chmod 700 ~/.ytsum
+cd worker && uv sync
+```
+`~/.ytsum/.env` (권한 600):
+```
+YTSUM_DATABASE_URL=postgresql://postgres.<project-ref>:<DB 비밀번호>@<region>.pooler.supabase.com:5432/postgres
+```
+- 대시보드 **Connect → Session pooler** 연결 문자열을 씁니다.
+- 그 밖의 선택 설정은 [worker/.env.example](worker/.env.example)에 있습니다.
+
+`~/.ytsum/config.json` (권한 600):
+```json
+{ "intake_token": "<3단계의 INTAKE_TOKEN과 같은 값>" }
+```
+그다음 점검하고 자동 실행을 등록합니다.
+```bash
+uv run ytsum doctor
+worker/scripts/install_schedule.sh
+```
+
+### 5. 앱
+```bash
+cd app
+cp env.example.json env.json      # SUPABASE_URL, SUPABASE_ANON_KEY(또는 publishable 키) 채우기
+ios/scripts/write_intake_secrets.sh
+```
+- 다른 Apple 계정으로 빌드하려면 Xcode에서 Runner·ShareExtension 타깃의 **Team**과 **Bundle Identifier**를 바꾸세요.
+  - ShareExtension의 번들 ID는 Runner 번들 ID 뒤에 `.ShareExtension`을 붙인 형태여야 합니다.
+- 빌드·설치는 위 **앱 빌드·설치**를 따릅니다.
+- 처음 실행하면 이메일 로그인 링크로 로그인합니다(아이폰 메일 앱에서 링크 열기).
+
+---
+
 ## 테스트
 
 ```bash
 cd worker && uv run pytest               # worker
 cd app && flutter analyze && flutter test   # 앱
+deno test supabase/functions             # Edge Function 로직
 app/ios/ShareExtension/Tests/run.sh      # 공유 확장 로직
 ```

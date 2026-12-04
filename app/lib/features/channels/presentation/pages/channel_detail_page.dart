@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/design_system/tokens.dart';
 import '../../../../core/design_system/widgets.dart';
@@ -31,6 +32,16 @@ class ChannelDetailPage extends ConsumerWidget {
             ),
             title: Text(ch?.title ?? '채널'),
             actions: [
+              if (ch != null)
+                IconButton(
+                  key: const ValueKey('channel-browse-youtube'),
+                  tooltip: 'YouTube 영상 골라 요약',
+                  icon: const Icon(Icons.video_library_outlined),
+                  onPressed: () => context.push(Uri(
+                    path: '/yt/${ch.youtubeChannelId}',
+                    queryParameters: {'title': ch.title},
+                  ).toString()),
+                ),
               if (ch != null)
                 PopupMenuButton<String>(
                   key: const ValueKey('channel-menu'),

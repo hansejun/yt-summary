@@ -25,6 +25,7 @@ import '../features/settings/domain/repositories/settings_repository.dart';
 import '../features/summary/data/datasources/summary_remote_data_source.dart';
 import '../features/summary/data/repositories/summary_repository_impl.dart';
 import '../features/summary/domain/repositories/summary_repository.dart';
+import '../features/youtube/data/datasources/youtube_remote_data_source.dart';
 
 /// main()에서 override 한다.
 final sharedPreferencesProvider = Provider<SharedPreferences>(
@@ -96,6 +97,8 @@ final queueDataSourceProvider =
     Provider<QueueRemoteDataSource>((ref) => ref.watch(backendProvider));
 final channelDataSourceProvider =
     Provider<ChannelRemoteDataSource>((ref) => ref.watch(backendProvider));
+final youtubeDataSourceProvider =
+    Provider<YoutubeRemoteDataSource>((ref) => ref.watch(backendProvider));
 
 final feedRepositoryProvider = Provider<FeedRepository>(
     (ref) => FeedRepositoryImpl(ref.watch(summaryDataSourceProvider)));

@@ -28,7 +28,18 @@ class ChannelsPage extends ConsumerWidget {
       bottom: false,
       child: Column(
         children: [
-          const AppPageHeader(title: '채널', subtitle: '구독 채널과 자동 수집 설정'),
+          AppPageHeader(
+            title: '채널',
+            subtitle: '구독 채널과 자동 수집 설정',
+            actions: [
+              AppIconButton(
+                key: const ValueKey('channels-search'),
+                icon: Icons.search_rounded,
+                tooltip: 'YouTube 채널 검색',
+                onPressed: () => context.push('/channels/search'),
+              ),
+            ],
+          ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: refresh,
@@ -58,7 +69,7 @@ class ChannelsPage extends ConsumerWidget {
                             icon: Icons.tv_off_rounded,
                             title: '구독 중인 채널이 없어요',
                             message:
-                                '채널 페이지를 공유해 "이 채널 구독"을 누르거나\n대기열에서 채널을 추가하세요.',
+                                '오른쪽 위 검색으로 YouTube 채널을 찾아 추가하거나\n채널 페이지를 공유해 "이 채널 구독"을 누르세요.',
                           ),
                         ),
                       ])

@@ -110,3 +110,52 @@ Phase C(PLAN §14) 이후 앱·공유 확장은 **Supabase**를 직접 사용한
 - `kind=subscribe`에 영상 URL이 오면 그 영상의 채널을 구독 대상으로 삼는다
 - YouTube URL이 없으면 `422 invalid_request`
 - 미리보기(`title`, `thumbnail_url`)는 oEmbed로 채우되, 실패해도 등록은 성공시킨다 (타임아웃 5초)
+
+## Edge Function `youtube` — 채널 검색·영상 목록·채널 추가
+
+`POST https://zlfchatydncgmnfvbule.supabase.co/functions/v1/youtube` (JWT 자동 검증 끔, 함수가 직접 인증)
+
+- 인증: `Authorization: Bearer <로그인 access token>` — `app_owner`에 있는 사용자만. 인테이크 토큰은 받지 않는다.
+- YouTube Data API v3 키는 함수 secret `YOUTUBE_API_KEY`에만 있다 (앱·레포에 없음, 로그에 남기지 않음).
+- 요청 본문의 `action`으로 동작을 고른다.
+
+### `search_channels` — 채널 검색
+- 요청: `{"action": "search_channels", "q": "검색어(1~100자)"}`
+- 응답 `200`: `{"items": [ChannelSearchResult]}` (최대 10개, 한국 지역·한국어 우선)
+  - `youtube_channel_id`, `title`, `handle`(@핸들 | null), `description`, `thumbnail_url`
+  - `subscriber_count`(비공개면 null), `video_count`
+  - `registered`: 앱에 등록된 채널이면 `{"id": uuid, "is_active": bool}`, 아니면 null
+- 할당량: `search.list` 1회 + `channels.list` 1회. 검색은 하루 100회 한도.
+
+### `channel_videos` — 채널의 최근 영상
+- 요청: `{"action": "channel_videos", "channel_id": "UC…", "filter": "all" | "video" | "live", "page_token": "다음 페이지 토큰(선택)"}`
+  - `video`: 일반 영상만 (`UULF` 재생목록 — 쇼츠·라이브 제외)
+  - `live`: 라이브 다시보기·예정·진행 중 (`UULV` 재생목록)
+  - `all`: 업로드 전체 (`UU` 재생목록, 쇼츠 포함)
+- 응답 `200`: `{"channel": ChannelInfo | null, "items": [YoutubeVideo], "next_page_token": string | null}`
+  - `channel`은 첫 페이지(토큰 없음)에서만 준다: `youtube_channel_id`, `title`, `handle`, `thumbnail_url`, `registered`
+  - `YoutubeVideo`
+    - `youtube_video_id`, `title`, `url`, `thumbnail_url`, `published_at`, `duration_sec`
+    - `kind`: `video` | `live` | `short`
+    - `available`: 예정·진행 중 라이브면 false (요약 불가)
+    - `state`: `new` | `queued` | `processing` | `summarized` | `skipped` | `failed`
+      - 요약이 있으면 `summarized`, 대기열(pending/processing summarize)에 있으면 `queued`/`processing`, 그 밖에는 DB의 영상 상태
+    - `video_id`: `summarized`일 때 요약 uuid
+- 해당 종류 영상이 없는 채널(재생목록 404)은 빈 목록을 준다.
+- 할당량: 페이지마다 `playlistItems.list` + `videos.list` (각 1단위).
+
+### `add_channel` — 채널 추가
+- 요청: `{"action": "add_channel", "channel_id": "UC…", "auto_collect": true | false}`
+- 응답: `{"result": "added" | "activated" | "exists", "channel_id": uuid}`
+  - `201 added`: 새로 등록 (`is_active` = `auto_collect`)
+  - `200 activated`: 이미 있던 비활성 채널을 `auto_collect: true`로 켬
+  - `200 exists`: 이미 있음 (자동 수집 끄기는 하지 않는다)
+- 영상만 골라 요약할 때, 앱은 미등록 채널을 먼저 `auto_collect: false`로 추가한 뒤 `intake`에 영상 URL을 예약한다.
+  - 파이프라인은 등록된 채널에만 영상을 연결하므로, 피드에 채널명이 붙게 하려는 것이다.
+
+### 오류
+- `401 unauthorized`: 토큰 없음·소유자 아님
+- `422 invalid_request`: 잘못된 action·필드
+- `404 not_found`: 없는 채널
+- `429 quota_exceeded`: YouTube API 하루 사용량 초과 (태평양 자정에 초기화)
+- `502 youtube_error`: YouTube API 오류·시간 초과(10초)

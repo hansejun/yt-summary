@@ -41,3 +41,19 @@ String formatUploaded(DateTime? time, {DateTime? now}) {
 
 /// 읽는 데 걸리는 대략적인 시간(분). 한국어 기준 분당 약 500자.
 int estimateReadMinutes(int chars) => (chars / 500).ceil().clamp(1, 999);
+
+/// 큰 수를 한국어 단위로: 950 → "950", 12300 → "1.2만", 7000000 → "700만", 120000000 → "1.2억".
+String formatCount(int? n) {
+  if (n == null) return '';
+  String trim(double v) {
+    final s = v.toStringAsFixed(1);
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+  }
+
+  if (n < 10000) return '$n';
+  if (n < 100000000) {
+    final man = n / 10000;
+    return man >= 100 ? '${man.floor()}만' : '${trim(man)}만';
+  }
+  return '${trim(n / 100000000)}억';
+}
