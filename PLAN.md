@@ -545,3 +545,8 @@ yt-summary/
 
 - 마이그레이션 `20261204000000_channel_options_and_summary_delete.sql` (원격 적용 완료). 앱이 수정할 수 있는 채널 컬럼은 `is_active`, `include_live`, `custom_title`로 제한.
 - 검증: RLS 테스트 24/24, worker 172 passed, 앱 테스트 90 passed, 시뮬레이터에서 실데이터로 채널 탭·상세·정렬·업로드일·상세 가독성 확인.
+- 시뮬레이터 실데이터 종단 확인 (2026-12-04):
+  - 정렬: "업로드 순"으로 바꾸면 11.26 → 11.22 → 11.15 … 2017 → 2012 → 2005 순서로 DB와 일치, 채널 상세에도 같은 정렬 적용.
+  - 이름 변경: 별칭 저장 → 제목·"원래 이름 …"·카드 채널명 반영, DB `custom_title`·`summary_feed.channel_title`·`ytsum channel list` 반영 → "원래 이름으로"로 복원 확인.
+  - 라이브 토글: 앱에서 켜면 DB `include_live=t`. 실제 라이브 다시보기(`xSZIHunBL9U`)를 판정하면 꺼짐=skipped, 켜짐=pending. 확인 후 다시 끔.
+  - 요약 삭제: 임시 요약 2건으로 스와이프 삭제·상세 메뉴 삭제 각각 확인 → 영상 `skipped`("사용자가 요약을 삭제함"), 실제 요약 10건은 그대로. 임시 행은 정리함.
