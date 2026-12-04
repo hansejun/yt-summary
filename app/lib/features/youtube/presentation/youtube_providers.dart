@@ -146,21 +146,11 @@ Future<AddChannelResult> addYoutubeChannel(
 
 /// 영상 하나를 요약 예약한다.
 ///
-/// 채널이 아직 등록되지 않았으면 먼저 **자동 수집 없이** 등록해, 요약이 채널에 묶이게 한다.
-/// 반환: 예약 결과.
-Future<EnqueueResult> queueYoutubeVideo(
-  WidgetRef ref, {
-  required String youtubeChannelId,
-  required bool channelRegistered,
-  required YoutubeVideo video,
-}) async {
-  if (!channelRegistered) {
-    await addYoutubeChannel(ref, youtubeChannelId, autoCollect: false);
-  }
-  return ref
-      .read(queueControllerProvider.notifier)
-      .enqueue(video.url, QueueKind.summarize);
-}
+/// 채널은 등록하지 않는다 (채널 추가는 사용자가 직접 고른다).
+/// 요약에는 영상 메타데이터의 채널명이 붙고, 나중에 채널을 추가하면 그 채널에 연결된다.
+Future<EnqueueResult> queueYoutubeVideo(WidgetRef ref, YoutubeVideo video) => ref
+    .read(queueControllerProvider.notifier)
+    .enqueue(video.url, QueueKind.summarize);
 
 /// 예약 결과 → 목록에 표시할 상태.
 YoutubeVideoState stateAfterEnqueue(EnqueueOutcome outcome) => switch (outcome) {

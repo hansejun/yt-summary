@@ -107,7 +107,7 @@ class _ChannelHeader extends ConsumerWidget {
         ? RegisteredRef(id: local.id, isActive: local.isActive)
         : info?.registered;
     final status = registered == null
-        ? '추가하지 않은 채널 · 영상을 요약하면 자동 수집 없이 추가돼요'
+        ? '추가하지 않은 채널 · 원하는 영상만 요약할 수 있어요'
         : registered.isActive
             ? '자동 수집 중'
             : '추가됨 · 자동 수집 꺼짐';
@@ -192,25 +192,14 @@ class _YoutubeVideoListState extends ConsumerState<YoutubeVideoList>
 
   Future<void> _queue(YoutubeVideo video) async {
     final messenger = ScaffoldMessenger.of(context);
-    final registered =
-        ref.read(registeredChannelProvider(widget.youtubeChannelId)) != null ||
-            ref.read(youtubeVideosProvider(_key)).valueOrNull?.channel?.registered !=
-                null;
     setState(() => _busy.add(video.youtubeVideoId));
     try {
-      final r = await queueYoutubeVideo(
-        ref,
-        youtubeChannelId: widget.youtubeChannelId,
-        channelRegistered: registered,
-        video: video,
-      );
+      final r = await queueYoutubeVideo(ref, video);
       ref
           .read(youtubeVideosProvider(_key).notifier)
           .markState(video.youtubeVideoId, stateAfterEnqueue(r.outcome));
-      final msg = enqueueResultMessage(r, QueueKind.summarize);
-      messenger.showSnackBar(SnackBar(
-        content: Text(registered ? msg : '$msg\n채널은 자동 수집 없이 추가했어요'),
-      ));
+      messenger.showSnackBar(
+          SnackBar(content: Text(enqueueResultMessage(r, QueueKind.summarize))));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(toFailure(e).message)));
     } finally {

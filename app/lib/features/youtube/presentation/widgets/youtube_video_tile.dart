@@ -56,8 +56,26 @@ class YoutubeVideoTile extends StatelessWidget {
                 ],
                 const SizedBox(height: AppSpacing.sm),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Expanded(child: _StateChip(video: video)),
+                    // 칩이 많으면 줄을 바꿔 버튼 자리를 침범하지 않게 한다
+                    Expanded(
+                      child: Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          if (video.membersOnly)
+                            StatusChip(
+                              key: ValueKey('yt-members-${video.youtubeVideoId}'),
+                              label: '회원 전용',
+                              color: c.accent,
+                              icon: Icons.workspace_premium_rounded,
+                            ),
+                          if (_stateChip(context, video) case final chip?) chip,
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
                     _Action(
                       video: video,
                       busy: busy,
@@ -76,33 +94,22 @@ class YoutubeVideoTile extends StatelessWidget {
   }
 }
 
-class _StateChip extends StatelessWidget {
-  const _StateChip({required this.video});
-  final YoutubeVideo video;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    if (!video.available) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: StatusChip(label: '라이브 진행 전·중', color: c.warning, dot: true),
-      );
-    }
-    final (label, color) = switch (video.state) {
-      YoutubeVideoState.summarized => ('요약됨', c.success),
-      YoutubeVideoState.queued => ('대기 중', c.accent),
-      YoutubeVideoState.processing => ('처리 중', c.accent),
-      YoutubeVideoState.skipped => ('건너뜀', c.textTertiary),
-      YoutubeVideoState.failed => ('실패', c.danger),
-      YoutubeVideoState.fresh => ('', c.textTertiary),
-    };
-    if (label.isEmpty) return const SizedBox.shrink();
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: StatusChip(label: label, color: color, dot: true),
-    );
+/// 영상 상태 칩 (새 영상이면 없음).
+Widget? _stateChip(BuildContext context, YoutubeVideo video) {
+  final c = context.colors;
+  if (!video.available) {
+    return StatusChip(label: '라이브 진행 전·중', color: c.warning, dot: true);
   }
+  final (label, color) = switch (video.state) {
+    YoutubeVideoState.summarized => ('요약됨', c.success),
+    YoutubeVideoState.queued => ('대기 중', c.accent),
+    YoutubeVideoState.processing => ('처리 중', c.accent),
+    YoutubeVideoState.skipped => ('건너뜀', c.textTertiary),
+    YoutubeVideoState.failed => ('실패', c.danger),
+    YoutubeVideoState.fresh => ('', c.textTertiary),
+  };
+  if (label.isEmpty) return null;
+  return StatusChip(label: label, color: color, dot: true);
 }
 
 class _Action extends StatelessWidget {

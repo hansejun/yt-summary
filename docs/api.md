@@ -129,9 +129,11 @@ Phase C(PLAN §14) 이후 앱·공유 확장은 **Supabase**를 직접 사용한
 
 ### `channel_videos` — 채널의 최근 영상
 - 요청: `{"action": "channel_videos", "channel_id": "UC…", "filter": "all" | "video" | "live", "page_token": "다음 페이지 토큰(선택)"}`
-  - `video`: 일반 영상만 (`UULF` 재생목록 — 쇼츠·라이브 제외)
-  - `live`: 라이브 다시보기·예정·진행 중 (`UULV` 재생목록)
-  - `all`: 업로드 전체 (`UU` 재생목록, 쇼츠 포함)
+  - 탭마다 공개 목록과 회원 전용 목록을 함께 읽어 **게시 시각 최신순으로 합친다**.
+  - `video`: 일반 영상만 — `UULF`(공개) + `UUMF`(회원 전용). 쇼츠·라이브 제외
+  - `live`: 라이브 다시보기·예정·진행 중 — `UULV` + `UUMV`
+  - `all`: 업로드 전체 — `UU` + `UUMO`
+  - 한 페이지 20개. `page_token`은 목록별 (페이지 토큰, 페이지 안 위치)를 담은 불투명 문자열이다. 잘못된 값이면 `422`.
 - 응답 `200`: `{"channel": ChannelInfo | null, "items": [YoutubeVideo], "next_page_token": string | null}`
   - `channel`은 첫 페이지(토큰 없음)에서만 준다: `youtube_channel_id`, `title`, `handle`, `thumbnail_url`, `registered`
   - `YoutubeVideo`
@@ -141,8 +143,10 @@ Phase C(PLAN §14) 이후 앱·공유 확장은 **Supabase**를 직접 사용한
     - `state`: `new` | `queued` | `processing` | `summarized` | `skipped` | `failed`
       - 요약이 있으면 `summarized`, 대기열(pending/processing summarize)에 있으면 `queued`/`processing`, 그 밖에는 DB의 영상 상태
     - `video_id`: `summarized`일 때 요약 uuid
-- 해당 종류 영상이 없는 채널(재생목록 404)은 빈 목록을 준다.
-- 할당량: 페이지마다 `playlistItems.list` + `videos.list` (각 1단위).
+    - `members_only`: 채널 멤버십 회원 전용 영상이면 true
+- 해당 종류 영상·멤버십이 없는 채널(재생목록 404)은 그 목록을 빈 것으로 본다.
+- 회원 전용 영상이 `videos.list`에 없으면 재생목록 정보(제목·썸네일·게시 시각)로 채운다.
+- 할당량: 페이지마다 `playlistItems.list` 2회 + `videos.list` 1회 (각 1단위).
 
 ### `add_channel` — 채널 추가
 - 요청: `{"action": "add_channel", "channel_id": "UC…", "auto_collect": true | false}`
@@ -150,8 +154,8 @@ Phase C(PLAN §14) 이후 앱·공유 확장은 **Supabase**를 직접 사용한
   - `201 added`: 새로 등록 (`is_active` = `auto_collect`)
   - `200 activated`: 이미 있던 비활성 채널을 `auto_collect: true`로 켬
   - `200 exists`: 이미 있음 (자동 수집 끄기는 하지 않는다)
-- 영상만 골라 요약할 때, 앱은 미등록 채널을 먼저 `auto_collect: false`로 추가한 뒤 `intake`에 영상 URL을 예약한다.
-  - 파이프라인은 등록된 채널에만 영상을 연결하므로, 피드에 채널명이 붙게 하려는 것이다.
+- 새로 추가(`added`)하면, 채널 없이 요약해 둔 영상 중 채널명(`videos.channel_title`)이 같은 영상을 이 채널에 연결한다.
+- 영상만 골라 요약할 때 앱은 채널을 추가하지 않고 `intake`에 영상 URL만 예약한다. 피드의 채널명은 영상 메타데이터에서 온다.
 
 ### 오류
 - `401 unauthorized`: 토큰 없음·소유자 아님

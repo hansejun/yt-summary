@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     claude_model: str = "opus"
     claude_timeout_sec: int = 900  # claude -p 1회 호출 제한 시간
     aside_profile: str | None = None  # Aside 브라우저 프로필 ID (선택)
+    # 시크릿 창에서 재생 불가(회원 전용 등)·사용 불가면 로그인된 일반 창으로 재시도
+    aside_logged_in: bool = True
 
     @property
     def resolved_config_path(self) -> Path:

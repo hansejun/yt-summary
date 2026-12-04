@@ -244,6 +244,8 @@ export interface ChannelVideoItem {
   state: VideoState;
   /** 요약이 있으면 앱의 영상 id (상세 화면 이동용) */
   video_id: string | null;
+  /** 채널 멤버십 회원 전용 영상 */
+  members_only: boolean;
 }
 
 /** 재생목록 순서대로 영상 상세·필터·DB 상태를 합친다. */
@@ -253,12 +255,15 @@ export function buildVideoItems(
   filter: VideoFilter,
   known: KnownVideo[],
   queuedIds: Set<string>,
+  entries: Map<string, PlaylistEntry> = new Map(),
 ): ChannelVideoItem[] {
   const byId = new Map(videos.map((v) => [v.id, v]));
   const k = new Map(known.map((x) => [x.youtube_video_id, x]));
   const out: ChannelVideoItem[] = [];
   for (const id of orderedIds) {
-    const v = byId.get(id);
+    const e = entries.get(id);
+    const members = e?.members ?? false;
+    const v = byId.get(id) ?? (members ? entryAsVideo(e!, filter) : undefined);
     if (!v) continue; // 비공개·삭제된 영상은 videos.list에 나오지 않는다
     const cls = classifyVideo(v);
     if (!matchesFilter(cls.kind, filter)) continue;
@@ -274,9 +279,122 @@ export function buildVideoItems(
       available: cls.available,
       state: videoState(kv, queuedIds.has(id)),
       video_id: kv?.has_summary ? kv.id : null,
+      members_only: members,
     });
   }
   return out;
+}
+
+// ───────────────── 공개 + 회원 전용 병합 ─────────────────
+
+/** 재생목록 한 항목 (병합·정렬용). */
+export interface PlaylistEntry {
+  id: string;
+  /** 영상 게시 시각 (playlistItems.contentDetails.videoPublishedAt) */
+  at: string | null;
+  members: boolean;
+  title?: string | null;
+  thumbnails?: YtThumbs;
+}
+
+/** 각 목록에서 다음에 읽을 위치. null이면 그 목록은 끝. */
+export interface SourceCursor {
+  t: string | null; // playlistItems pageToken (null = 첫 페이지)
+  o: number; // 그 페이지 안에서 이미 보여 준 개수
+}
+
+export interface VideoSource {
+  playlistId: string;
+  members: boolean;
+}
+
+/**
+ * 탭(필터)별로 읽을 자동 재생목록: 공개 목록 + 같은 종류의 회원 전용 목록.
+ * - 일반 영상: UULF + UUMF (쇼츠·라이브 제외)
+ * - 라이브: UULV + UUMV
+ * - 전체: UU + UUMO
+ */
+export function sourcesFor(channelId: string, filter: VideoFilter): VideoSource[] {
+  const suffix = channelId.slice(2);
+  const [pub, mem] = filter === "video" ? ["UULF", "UUMF"] : filter === "live" ? ["UULV", "UUMV"] : ["UU", "UUMO"];
+  return [
+    { playlistId: pub + suffix, members: false },
+    { playlistId: mem + suffix, members: true },
+  ];
+}
+
+/** 커서 → page_token 문자열 (모든 목록이 끝났으면 null). */
+export function encodeCursor(states: (SourceCursor | null)[]): string | null {
+  if (states.every((s) => s === null)) return null;
+  const raw = JSON.stringify({ v: 1, s: states });
+  return btoa(raw).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+/** page_token → 커서. 토큰이 없으면 모든 목록의 처음. */
+export function decodeCursor(token: string | null, n: number): (SourceCursor | null)[] {
+  if (!token) return Array.from({ length: n }, () => ({ t: null, o: 0 }));
+  try {
+    const b64 = token.replaceAll("-", "+").replaceAll("_", "/");
+    const obj = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
+    const s = obj?.s;
+    if (obj?.v !== 1 || !Array.isArray(s) || s.length !== n) throw new Error("shape");
+    return s.map((x: unknown) => {
+      if (x === null) return null;
+      const c = x as SourceCursor;
+      if ((c.t !== null && typeof c.t !== "string") || !Number.isInteger(c.o) || c.o < 0) {
+        throw new Error("cursor");
+      }
+      return { t: c.t, o: c.o };
+    });
+  } catch {
+    throw new YoutubeFnError(422, "invalid_request", "page_token이 올바르지 않습니다");
+  }
+}
+
+/**
+ * 목록들을 게시 시각 최신순으로 합쳐 최대 target개를 고른다.
+ * 다음 페이지가 남은 목록의 버퍼가 비면 거기서 멈춘다 (그 목록의 다음 항목이 더 최신일 수 있으므로).
+ * 반환: 고른 항목과 목록별로 소비한 개수.
+ */
+export function mergeByDate(
+  bufs: { items: PlaylistEntry[]; more: boolean }[],
+  target: number,
+): { picked: PlaylistEntry[]; taken: number[] } {
+  const taken = bufs.map(() => 0);
+  const picked: PlaylistEntry[] = [];
+  const key = (e: PlaylistEntry) => (e.at ? Date.parse(e.at) || 0 : 0);
+  while (picked.length < target) {
+    let best = -1;
+    let stop = false;
+    for (let i = 0; i < bufs.length; i++) {
+      const rest = bufs[i].items.length - taken[i];
+      if (rest <= 0) {
+        if (bufs[i].more) stop = true;
+        continue;
+      }
+      if (best < 0 || key(bufs[i].items[taken[i]]) > key(bufs[best].items[taken[best]])) best = i;
+    }
+    if (stop || best < 0) break;
+    picked.push(bufs[best].items[taken[best]]);
+    taken[best]++;
+  }
+  return { picked, taken };
+}
+
+/** 회원 전용 영상이 videos.list에 없을 때 재생목록 정보로 최소한의 영상 정보를 만든다. */
+function entryAsVideo(e: PlaylistEntry, filter: VideoFilter): YtVideo | undefined {
+  const title = e.title ?? "";
+  if (!title || title === "Private video" || title === "Deleted video") return undefined;
+  return {
+    id: e.id,
+    snippet: {
+      title,
+      publishedAt: e.at ?? undefined,
+      thumbnails: e.thumbnails,
+      liveBroadcastContent: "none",
+    },
+    ...(filter === "live" ? { liveStreamingDetails: { actualStartTime: e.at ?? undefined } } : {}),
+  } as YtVideo;
 }
 
 /** YouTube API 오류 응답 → 앱 오류 */

@@ -2,6 +2,10 @@ import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
   buildSearchItems,
   buildVideoItems,
+  decodeCursor,
+  encodeCursor,
+  mergeByDate,
+  sourcesFor,
   classifyVideo,
   mapYoutubeError,
   parseAction,
@@ -172,4 +176,56 @@ Deno.test("mapYoutubeError: 한도 초과·없음·거부", () => {
   const denied = mapYoutubeError(403, { error: { errors: [{ reason: "forbidden" }] } });
   assertEquals([denied.status, denied.code], [502, "youtube_error"]);
   assert(!denied.message.includes("key="));
+});
+
+// ───────── 공개 + 회원 전용 병합 ─────────
+
+Deno.test("sourcesFor: 탭별 공개·회원 전용 목록", () => {
+  const s = (f: "all" | "video" | "live") => sourcesFor(CHAN, f).map((x) => `${x.playlistId.slice(0, 4)}:${x.members}`);
+  assertEquals(s("video"), ["UULF:false", "UUMF:true"]);
+  assertEquals(s("live"), ["UULV:false", "UUMV:true"]);
+  assertEquals(s("all"), ["UUYO:false", "UUMO:true"]);
+});
+
+Deno.test("커서: 왕복·모두 끝나면 null·잘못된 토큰은 422", () => {
+  const states = [{ t: "CDIQAA", o: 7 }, null];
+  assertEquals(decodeCursor(encodeCursor(states), 2), states);
+  assertEquals(encodeCursor([null, null]), null);
+  assertEquals(decodeCursor(null, 2), [{ t: null, o: 0 }, { t: null, o: 0 }]);
+  for (const bad of ["@@@", encodeCursor([{ t: null, o: 1 }])!]) {
+    try {
+      decodeCursor(bad, 2);
+      throw new Error("통과하면 안 됨");
+    } catch (e) {
+      assertEquals((e as YoutubeFnError).status, 422);
+    }
+  }
+});
+
+Deno.test("mergeByDate: 최신순 병합, 다음 페이지가 남은 목록이 비면 멈춤", () => {
+  const e = (id: string, at: string, members = false) => ({ id, at, members });
+  const pub = [e("p1", "2026-12-03T00:00:00Z"), e("p2", "2026-11-01T00:00:00Z")];
+  const mem = [e("m1", "2026-12-01T00:00:00Z", true), e("m2", "2026-10-01T00:00:00Z", true)];
+  const r = mergeByDate([{ items: pub, more: false }, { items: mem, more: false }], 10);
+  assertEquals(r.picked.map((x) => x.id), ["p1", "m1", "p2", "m2"]);
+  assertEquals(r.taken, [2, 2]);
+  // 공개 목록에 다음 페이지가 있으면, 공개 목록을 다 쓴 순간 멈춘다
+  const r2 = mergeByDate([{ items: pub, more: true }, { items: mem, more: false }], 10);
+  assertEquals(r2.picked.map((x) => x.id), ["p1", "m1", "p2"]);
+  assertEquals(r2.taken, [2, 1]);
+  // target 제한
+  assertEquals(mergeByDate([{ items: pub, more: false }, { items: mem, more: false }], 1).taken, [1, 0]);
+});
+
+Deno.test("buildVideoItems: 회원 전용 표시·videos.list에 없으면 재생목록 정보로", () => {
+  const entries = new Map([
+    ["m1", { id: "m1", at: "2026-12-01T00:00:00Z", members: true, title: "회원 라이브", thumbnails: { high: { url: "h" } } }],
+    ["m2", { id: "m2", at: null, members: true, title: "Private video" }],
+    ["p1", { id: "p1", at: null, members: false, title: "공개" }],
+  ]);
+  const items = buildVideoItems(["m1", "m2", "p1"], [], "live", [], new Set(), entries);
+  assertEquals(items.map((x) => [x.youtube_video_id, x.members_only, x.kind]), [["m1", true, "live"]]);
+  assertEquals(items[0].thumbnail_url, "h");
+  const withDetail = buildVideoItems(["p1"], [{ id: "p1", snippet: { title: "공개" } }], "all", [], new Set(), entries);
+  assertEquals(withDetail[0].members_only, false);
 });

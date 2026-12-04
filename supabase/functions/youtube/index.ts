@@ -1,7 +1,7 @@
 // Edge Function `youtube`: YouTube Data API v3 프록시 (앱 전용)
 //
 //   action=search_channels  채널 검색            (search.list 1회 + channels.list 1 unit)
-//   action=channel_videos   채널 업로드 영상 목록 (페이지마다 playlistItems 1 + videos 1 unit)
+//   action=channel_videos   채널 영상 목록: 공개+회원 전용 병합 (페이지마다 playlistItems 2 + videos 1 unit)
 //   action=add_channel      채널을 바로 등록      (channels.list 1 unit) — 자동 수집 여부 선택
 //
 // 인증 (verify_jwt = false, 함수 안에서 직접 검사): app_owner에 등록된 사용자의 access token만.
@@ -20,8 +20,15 @@ import {
   parseAction,
   type RegisteredChannel,
   TARGET_ITEMS,
-  playlistIdFor,
+  decodeCursor,
+  encodeCursor,
+  mergeByDate,
+  type PlaylistEntry,
+  type SourceCursor,
+  sourcesFor,
   type VideoFilter,
+  type VideoSource,
+  type YtThumbs,
   type YtChannel,
   YoutubeFnError,
   type YtVideo,
@@ -138,46 +145,98 @@ async function dbStates(db: SupabaseClient, ids: string[]) {
   return { known, queued: new Set((reqs ?? []).map((r) => r.youtube_video_id as string)) };
 }
 
+type PlaylistPage = {
+  items?: {
+    snippet?: { title?: string; thumbnails?: YtThumbs };
+    contentDetails?: { videoId?: string; videoPublishedAt?: string };
+  }[];
+  nextPageToken?: string;
+};
+
+/** 재생목록 한 페이지. 목록이 없으면(404 — 해당 종류 영상·멤버십이 없는 채널) null. */
+async function playlistPage(src: VideoSource, pageToken: string | null): Promise<PlaylistPage | null> {
+  try {
+    return await yt<PlaylistPage>("playlistItems", {
+      part: "snippet,contentDetails",
+      playlistId: src.playlistId,
+      maxResults: "50",
+      ...(pageToken ? { pageToken } : {}),
+    });
+  } catch (e) {
+    if (e instanceof YoutubeFnError && e.status === 404) return null;
+    // 회원 전용 목록을 못 읽는 경우는 공개 영상만 보여 준다
+    if (src.members && e instanceof YoutubeFnError && e.status === 502) return null;
+    throw e;
+  }
+}
+
+function toEntries(page: PlaylistPage, members: boolean): PlaylistEntry[] {
+  return (page.items ?? [])
+    .filter((i) => !!i.contentDetails?.videoId)
+    .map((i) => ({
+      id: i.contentDetails!.videoId!,
+      at: i.contentDetails?.videoPublishedAt ?? null,
+      members,
+      title: i.snippet?.title ?? null,
+      thumbnails: i.snippet?.thumbnails,
+    }));
+}
+
+/**
+ * 공개 목록과 회원 전용 목록을 게시 시각 최신순으로 합쳐 TARGET_ITEMS개씩 보여 준다.
+ * page_token에는 목록별 (페이지 토큰, 페이지 안 위치)를 담는다.
+ */
 async function channelVideos(
   db: SupabaseClient,
   channelId: string,
   filter: VideoFilter,
   pageToken: string | null,
 ) {
-  const playlistId = playlistIdFor(channelId, filter);
-  const items: ChannelVideoItem[] = [];
-  let token = pageToken;
-  let pages = 0;
-  // 필터(일반/라이브)에 맞는 영상이 충분히 모일 때까지 최대 MAX_PAGES 페이지를 훑는다
-  do {
-    let page: { items?: { contentDetails?: { videoId?: string } }[]; nextPageToken?: string };
-    try {
-      page = await yt("playlistItems", {
-        part: "contentDetails",
-        playlistId,
-        maxResults: "50",
-        ...(token ? { pageToken: token } : {}),
-      });
-    } catch (e) {
-      // 라이브·일반 영상이 하나도 없는 채널은 자동 목록이 없다 → 빈 목록
-      if (e instanceof YoutubeFnError && e.status === 404 && filter !== "all") {
-        return { items, next_page_token: null };
-      }
-      throw e;
+  const sources = sourcesFor(channelId, filter);
+  const cursors = decodeCursor(pageToken, sources.length);
+
+  // 목록별로 현재 페이지를 읽어 이미 보여 준 부분을 잘라 낸다 (빈 페이지면 다음 페이지로)
+  const loaded = await Promise.all(sources.map(async (src, i) => {
+    const c = cursors[i];
+    if (!c) return null;
+    let token = c.t;
+    let offset = c.o;
+    for (let pages = 0; pages < MAX_PAGES; pages++) {
+      const page = await playlistPage(src, token);
+      if (!page) return null;
+      const entries = toEntries(page, src.members);
+      const next = page.nextPageToken ?? null;
+      if (offset < entries.length) return { token, offset, entries, next };
+      if (!next) return null;
+      token = next;
+      offset = 0;
     }
-    pages++;
-    token = page.nextPageToken ?? null;
-    const ids = (page.items ?? []).map((i) => i.contentDetails?.videoId).filter((x): x is string => !!x);
-    if (ids.length === 0) continue;
-    const detail = await yt<{ items?: YtVideo[] }>("videos", {
-      part: "snippet,contentDetails,liveStreamingDetails",
-      id: ids.join(","),
-      maxResults: "50",
-    });
-    const { known, queued } = await dbStates(db, ids);
-    items.push(...buildVideoItems(ids, detail.items ?? [], filter, known, queued));
-  } while (token && pages < MAX_PAGES && items.length < TARGET_ITEMS);
-  return { items, next_page_token: token };
+    return null;
+  }));
+
+  const bufs = loaded.map((l) => ({ items: l ? l.entries.slice(l.offset) : [], more: !!l?.next }));
+  const { picked, taken } = mergeByDate(bufs, TARGET_ITEMS);
+
+  const nextCursors = loaded.map((l, i): SourceCursor | null => {
+    if (!l) return null;
+    const used = l.offset + taken[i];
+    if (used < l.entries.length) return { t: l.token, o: used };
+    return l.next ? { t: l.next, o: 0 } : null;
+  });
+
+  const ids = picked.map((e) => e.id);
+  if (ids.length === 0) return { items: [] as ChannelVideoItem[], next_page_token: encodeCursor(nextCursors) };
+  const detail = await yt<{ items?: YtVideo[] }>("videos", {
+    part: "snippet,contentDetails,liveStreamingDetails",
+    id: ids.join(","),
+    maxResults: "50",
+  });
+  const { known, queued } = await dbStates(db, ids);
+  const entries = new Map(picked.map((e) => [e.id, e]));
+  return {
+    items: buildVideoItems(ids, detail.items ?? [], filter, known, queued, entries),
+    next_page_token: encodeCursor(nextCursors),
+  };
 }
 
 // ───────────────── 채널 등록 ─────────────────
@@ -211,7 +270,18 @@ async function addChannel(db: SupabaseClient, channelId: string, autoCollect: bo
     .select("id")
     .single();
   if (error) throw error;
-  return { result: "added", channel_id: data.id as string };
+  const id = data.id as string;
+  // 채널을 추가하기 전에 따로 요약해 둔 이 채널 영상들을 채널에 연결한다 (채널명 기준)
+  const title = c.snippet?.title;
+  if (title) {
+    const { error: linkErr } = await db
+      .from("videos")
+      .update({ channel_id: id })
+      .is("channel_id", null)
+      .eq("channel_title", title);
+    if (linkErr) console.error("link videos failed", linkErr.message);
+  }
+  return { result: "added", channel_id: id };
 }
 
 // ───────────────── 진입점 ─────────────────

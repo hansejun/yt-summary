@@ -97,6 +97,7 @@ class YoutubeVideo {
     required this.available,
     required this.state,
     this.videoId,
+    this.membersOnly = false,
   });
 
   final String youtubeVideoId;
@@ -114,6 +115,9 @@ class YoutubeVideo {
   /// 요약이 있으면 앱의 영상 id
   final String? videoId;
 
+  /// 채널 멤버십 회원 전용 영상 (요약하려면 Mac의 Aside에 멤버십 계정 로그인 필요)
+  final bool membersOnly;
+
   YoutubeVideo withState(YoutubeVideoState next) => YoutubeVideo(
         youtubeVideoId: youtubeVideoId,
         title: title,
@@ -125,6 +129,7 @@ class YoutubeVideo {
         available: available,
         state: next,
         videoId: videoId,
+        membersOnly: membersOnly,
       );
 }
 

@@ -66,6 +66,7 @@ YoutubeVideo youtubeVideoFromJson(Map<String, dynamic> j) {
     available: j['available'] as bool? ?? true,
     state: youtubeVideoStateFromString(j['state']),
     videoId: j['video_id'] as String?,
+    membersOnly: j['members_only'] as bool? ?? false,
   );
 }
 

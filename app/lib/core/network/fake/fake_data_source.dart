@@ -311,7 +311,8 @@ class FakeDataSource implements AppBackend {
     ];
   }
 
-  /// 채널마다 일반 영상 10편 + 라이브 3편(마지막 1편은 예정 라이브). 등록 채널의 요약도 포함한다.
+  /// 채널마다 일반 영상 10편 + 라이브 3편(마지막 1편은 예정 라이브, 일반 1편·라이브 1편은 회원 전용).
+/// 등록 채널의 요약도 포함한다.
   List<YoutubeVideo> _catalog(String ytChannelId) {
     final ch = _channelByYoutubeId(ytChannelId);
     final out = <YoutubeVideo>[];
@@ -347,6 +348,7 @@ class FakeDataSource implements AppBackend {
         kind: live ? YoutubeVideoKind.live : YoutubeVideoKind.video,
         available: i != 12,
         state: i == 2 ? YoutubeVideoState.skipped : YoutubeVideoState.fresh,
+        membersOnly: i == 4 || i == 11, // 회원 전용 (공개 영상과 섞여 최신순)
       ));
     }
     // 대기열에 있으면 queued

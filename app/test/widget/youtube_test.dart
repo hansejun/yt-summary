@@ -36,7 +36,7 @@ void main() {
     expect(find.text('자동 수집'), findsOneWidget);
   });
 
-  testWidgets('미등록 채널 영상 요약 → 대기 중 + 채널이 자동 수집 없이 추가', (tester) async {
+  testWidgets('미등록 채널 영상 요약 → 대기 중, 채널은 추가되지 않는다', (tester) async {
     final fake = newFake();
     await pumpApp(tester,
         location: '/yt/UCYO_jab_esuFRV4b17AJtAw?title=3Blue1Brown',
@@ -47,19 +47,38 @@ void main() {
     expect(find.text('건너뜀'), findsOneWidget); // 3번째 영상
     expect(find.text('다시 요약'), findsOneWidget);
 
-    final id = 'fYO_jv00000'; // 가짜 카탈로그 첫 영상
-    await tester.tap(find.byKey(ValueKey('yt-queue-$id')));
+    const id = 'fYO_jv00000'; // 가짜 카탈로그 첫 영상
+    await tester.tap(find.byKey(const ValueKey('yt-queue-$id')));
     await tester.pumpAndSettle();
     expect(find.text('대기 중'), findsOneWidget);
-    expect(find.byKey(ValueKey('yt-queue-$id')), findsNothing);
-    expect(find.textContaining('자동 수집 없이 추가'), findsWidgets);
-    expect(find.textContaining('자동 수집 꺼짐'), findsOneWidget);
+    expect(find.byKey(const ValueKey('yt-queue-$id')), findsNothing);
+    // 영상만 예약했으므로 상단은 그대로 "추가하지 않은 채널" + 추가 버튼
+    expect(find.textContaining('추가하지 않은 채널'), findsOneWidget);
+    expect(find.byKey(const ValueKey('yt-add-channel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('yt-open-channel')), findsNothing);
 
-    final ch = (await fake.listChannels())
-        .firstWhere((c) => c.youtubeChannelId == 'UCYO_jab_esuFRV4b17AJtAw');
-    expect(ch.isActive, isFalse);
+    final channels = await fake.listChannels();
+    expect(channels.any((c) => c.youtubeChannelId == 'UCYO_jab_esuFRV4b17AJtAw'),
+        isFalse);
     final q = await fake.listQueue();
     expect(q.items.any((e) => e.youtubeVideoId == id), isTrue);
+  });
+
+  testWidgets('회원 전용 영상은 같은 목록에 배지로 표시되고 예약할 수 있다', (tester) async {
+    final fake = newFake();
+    await pumpApp(tester, location: '/yt/UCYO_jab_esuFRV4b17AJtAw', backend: fake);
+    const id = 'fYO_jv00004'; // 회원 전용 일반 영상
+    expect(find.text('가짜 영상 5'), findsOneWidget);
+    expect(find.byKey(const ValueKey('yt-members-$id')), findsOneWidget);
+    expect(find.text('회원 전용'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('yt-queue-$id')));
+    await tester.pumpAndSettle();
+    final q = await fake.listQueue();
+    expect(q.items.any((e) => e.youtubeVideoId == id), isTrue);
+
+    await tester.tap(find.widgetWithText(Tab, '라이브'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('yt-members-fYO_jv00011')), findsOneWidget);
   });
 
   testWidgets('더 보기·라이브 탭', (tester) async {

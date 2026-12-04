@@ -51,6 +51,7 @@ void main() {
             'available': false,
             'state': 'summarized',
             'video_id': 'v-uuid',
+            'members_only': true,
           },
           {'youtube_video_id': 'zzzzzzzzzzz', 'state': 'new'},
         ],
@@ -64,6 +65,8 @@ void main() {
       expect(v.available, isFalse);
       expect(v.state, YoutubeVideoState.summarized);
       expect(v.videoId, 'v-uuid');
+      expect(v.membersOnly, isTrue);
+      expect(page.items[1].membersOnly, isFalse);
       expect(page.items[1].state, YoutubeVideoState.fresh);
       expect(page.items[1].url, contains('zzzzzzzzzzz'));
     });
