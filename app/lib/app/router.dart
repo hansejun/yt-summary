@@ -143,7 +143,7 @@ class _Shell extends ConsumerWidget {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 64,
+            height: 68,
             child: Row(
               children: [
                 for (final (i, tab) in _tabs.indexed)
@@ -231,15 +231,17 @@ class _TabItem extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Center(
+        // 칸 전체를 채우는 같은 크기의 배경 (탭마다 일정하고 넉넉하게)
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           child: AnimatedContainer(
             key: ValueKey('tab-${tab.label}'),
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: selected ? c.accentSoft : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
