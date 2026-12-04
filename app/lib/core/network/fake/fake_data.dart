@@ -17,6 +17,9 @@ Map<String, dynamic> _summary({
   required int durationSec,
   required String tldr,
   required Duration age,
+
+  /// 업로드 시점 (기본: 요약 3시간 전). 업로드순 정렬 시연용.
+  Duration? uploadedAge,
   String contentType = 'talk',
   bool live = false,
   bool enriched = false,
@@ -37,7 +40,9 @@ Map<String, dynamic> _summary({
     'channel_title': channelTitle,
     'thumbnail_url': _thumb(ytId),
     'duration_sec': durationSec,
-    'published_at': _iso(created.subtract(const Duration(hours: 3))),
+    'published_at': _iso(uploadedAge != null
+        ? _base.subtract(uploadedAge)
+        : created.subtract(const Duration(hours: 3))),
     'is_live_archive': live,
     'tldr': tldr,
     'content_type': contentType,
@@ -207,6 +212,8 @@ List<Map<String, dynamic>> buildFakeSummaries(DateTime now) {
       durationSec: 1685,
       contentType: 'lecture',
       age: const Duration(hours: 7),
+      // 요약은 늦게 했지만 업로드는 가장 최근 (업로드순 정렬 시연)
+      uploadedAge: const Duration(minutes: 30),
       tldr:
           '금리 인하 국면에서 채권 듀레이션 확대, 배당 성장주, 달러 비중 조절이 주요 포인트로 제시됐습니다. 단, 개인 상황에 따른 판단이 필요하다고 강조했습니다.',
       keyPoints: [

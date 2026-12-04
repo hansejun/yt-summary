@@ -1,3 +1,15 @@
+/// 요약 목록 정렬. 기본은 요약한 시점 최신순.
+enum SummarySort {
+  /// 요약한 시점 최신순 (`created_at desc`)
+  summarized('요약한 순'),
+
+  /// 영상 업로드 최신순 (`uploaded_sort_at desc` — 업로드일이 없으면 요약 시각)
+  uploaded('업로드 순');
+
+  const SummarySort(this.label);
+  final String label;
+}
+
 /// 요약 목록 항목 (docs/api.md SummaryListItem).
 class SummaryListItem {
   const SummaryListItem({

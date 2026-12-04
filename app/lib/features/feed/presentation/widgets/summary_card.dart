@@ -113,14 +113,27 @@ class SummaryCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
-              Text(formatRelative(item.createdAt), style: t.caption),
+              Expanded(
+                child: Text(
+                  [
+                    if (item.publishedAt != null)
+                      '${formatUploaded(item.publishedAt)} 업로드',
+                    '${formatRelative(item.createdAt)} 요약',
+                  ].join('  ·  '),
+                  key: const ValueKey('card-dates'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.caption,
+                ),
+              ),
               if (item.enriched) ...[
                 const SizedBox(width: 8),
                 Icon(Icons.travel_explore_rounded, size: 13, color: c.accent),
               ],
-              const Spacer(),
-              if (item.isBookmarked)
+              if (item.isBookmarked) ...[
+                const SizedBox(width: 8),
                 Icon(Icons.bookmark_rounded, size: 16, color: c.accent),
+              ],
             ],
           ),
         ],

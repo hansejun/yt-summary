@@ -9,4 +9,6 @@ abstract interface class SummaryRepository {
     bool? isRead,
     bool? isBookmarked,
   });
+
+  Future<void> deleteSummary(String videoId);
 }

@@ -107,9 +107,15 @@ def is_shorts_link(link: str) -> bool:
 
 
 def evaluate_entry(
-    entry: RssEntry, fetch_meta: Callable[[str], VideoMetadata] = fetch_metadata
+    entry: RssEntry,
+    fetch_meta: Callable[[str], VideoMetadata] = fetch_metadata,
+    *,
+    include_live: bool = False,
 ) -> EntryDecision:
-    """자동 감지 대상인지 판정한다: Shorts·라이브 다시보기는 skipped, 라이브 예정/조회 실패는 defer."""
+    """자동 감지 대상인지 판정한다: Shorts·라이브 다시보기는 skipped, 라이브 예정/조회 실패는 defer.
+
+    include_live(채널 설정)가 켜져 있으면 라이브 다시보기도 pending으로 둔다.
+    진행 중·예정 라이브는 설정과 무관하게 끝날 때까지 defer한다."""
     if is_shorts_link(entry.link):
         return EntryDecision("skipped", "Shorts")
     try:
@@ -120,7 +126,7 @@ def evaluate_entry(
         return EntryDecision("defer", f"메타데이터 조회 실패 — 다음에 다시 확인 ({e})")
     if meta.duration_sec is not None and meta.duration_sec <= SHORTS_MAX_SEC:
         return EntryDecision("skipped", "Shorts(60초 이하)", meta)
-    if meta.is_live_archive:
+    if meta.is_live_archive and not include_live:
         return EntryDecision("skipped", "라이브 다시보기", meta)
     return EntryDecision("pending", "", meta)
 
@@ -150,7 +156,7 @@ def collect_channel(
     """채널 피드에서 새 영상을 찾아 videos에 기록한다 (dry_run이면 기록하지 않고 계획만 반환).
 
     - 첫 확인(last_checked_at 없음): 최신 적격 영상 1편만 pending, 나머지 기존 영상은 전부 skipped.
-    - 이후: 아직 DB에 없는 영상만 평가 — 적격이면 pending, Shorts·라이브 다시보기는 skipped, 보류는 기록 안 함.
+    - 이후: 아직 DB에 없는 영상만 평가 — 적격이면 pending, Shorts·라이브 다시보기(채널이 라이브 포함이면 pending)는 skipped, 보류는 기록 안 함.
     - 마지막 확인 이후 영상이 15편 전부면 누락 가능성을 경고한다.
     """
     feed = feed or fetch_feed(channel.youtube_channel_id)
@@ -196,7 +202,7 @@ def collect_channel(
             result.skipped.append((entry, "구독 이전 영상"))
             record(entry, "skipped", None)
             continue
-        decision = evaluate_entry(entry, fetch_meta)
+        decision = evaluate_entry(entry, fetch_meta, include_live=channel.include_live)
         if decision.action == "defer":
             result.deferred.append((entry, decision.reason))
         elif decision.action == "skipped":

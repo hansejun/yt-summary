@@ -21,3 +21,23 @@ String formatRelative(DateTime? time, {DateTime? now}) {
   String two(int v) => v.toString().padLeft(2, '0');
   return '${l.year}.${two(l.month)}.${two(l.day)}';
 }
+
+/// `2026.11.03` 형태의 날짜 (현지 시각).
+String formatDate(DateTime? time) {
+  if (time == null) return '';
+  final l = time.toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${l.year}.${two(l.month)}.${two(l.day)}';
+}
+
+/// 업로드 날짜 표시: 일주일 이내면 "3일 전", 그 이상이면 "2026.11.03".
+String formatUploaded(DateTime? time, {DateTime? now}) {
+  if (time == null) return '';
+  final base = now ?? DateTime.now();
+  return base.difference(time).inDays < 7
+      ? formatRelative(time, now: base)
+      : formatDate(time);
+}
+
+/// 읽는 데 걸리는 대략적인 시간(분). 한국어 기준 분당 약 500자.
+int estimateReadMinutes(int chars) => (chars / 500).ceil().clamp(1, 999);

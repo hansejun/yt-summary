@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/design_system/tokens.dart';
 import '../../../../core/design_system/widgets.dart';
 import '../../../channels/presentation/channels_providers.dart';
 import '../feed_providers.dart';
+import '../widgets/sort_button.dart';
 import '../widgets/summary_feed_list.dart';
 
 /// 홈: 최신 요약 카드 피드.
@@ -15,6 +15,7 @@ class FeedPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(feedChannelFilterProvider);
+    final sort = ref.watch(summarySortProvider);
     final channels =
         ref.watch(channelsControllerProvider).valueOrNull ?? const [];
     final c = context.colors;
@@ -26,13 +27,7 @@ class FeedPage extends ConsumerWidget {
           AppPageHeader(
             title: '피드',
             subtitle: 'ytsum이 정리한 최신 요약',
-            actions: [
-              AppIconButton(
-                icon: Icons.tv_rounded,
-                tooltip: '채널 관리',
-                onPressed: () => context.push('/channels'),
-              ),
-            ],
+            actions: const [SortButton()],
           ),
           SizedBox(
             height: 40,
@@ -61,7 +56,7 @@ class FeedPage extends ConsumerWidget {
           Divider(height: AppSpacing.md, color: c.bg, thickness: 0),
           Expanded(
             child: SummaryFeedList(
-              query: FeedQuery(channelId: selected),
+              query: FeedQuery(channelId: selected, sort: sort),
               emptyIcon: Icons.inbox_rounded,
               emptyTitle: '아직 요약이 없어요',
               emptyMessage: 'Mac에서 ytsum sync를 실행하면\n새 영상 요약이 여기에 나타나요.',

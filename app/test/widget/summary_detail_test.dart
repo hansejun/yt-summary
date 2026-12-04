@@ -35,10 +35,17 @@ void main() {
     expect(find.text('핵심 포인트'), findsOneWidget);
     expect(find.textContaining('p99 지연 시간이'), findsOneWidget);
     final scrollable = verticalScrollable();
-    await tester.scrollUntilVisible(find.text('이전을 결정한 이유'), 300,
+    // 업로드 날짜·읽는 시간 표시
+    expect(find.byKey(const ValueKey('detail-uploaded')), findsOneWidget);
+    expect(find.textContaining('분 읽기'), findsOneWidget);
+    // 목차(섹션 3개 이상)에서 섹션으로 이동
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('toc')), 300,
         scrollable: scrollable);
-    expect(find.text('이전을 결정한 이유'), findsOneWidget);
+    expect(find.text('이전을 결정한 이유'), findsWidgets);
     // 마크다운 본문이 렌더링된다 (굵게 표시된 텍스트 포함)
+    await tester.scrollUntilVisible(
+        find.textContaining('GC 지연', findRichText: true), 300,
+        scrollable: scrollable);
     expect(find.textContaining('GC 지연', findRichText: true), findsOneWidget);
     // 보충된 섹션 배지
     await tester.scrollUntilVisible(find.text('🔎 보충됨'), 300,
@@ -89,9 +96,14 @@ void main() {
         scrollable: scrollable);
     expect(find.text('세부 내용 · 13'), findsOneWidget);
     // 처음 두 섹션 본문만 펼쳐져 있다.
+    await tester.scrollUntilVisible(
+        find.textContaining('도구를 부르는 정확도', findRichText: true), 300,
+        scrollable: scrollable);
     expect(
         find.textContaining('도구를 부르는 정확도', findRichText: true), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.text('모두 펼치기'), -300,
+        scrollable: scrollable);
     await tester.tap(find.text('모두 펼치기'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(

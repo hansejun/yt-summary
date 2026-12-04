@@ -4,8 +4,31 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/design_system/tokens.dart';
 import '../../../../core/design_system/widgets.dart';
+import '../../../../core/error/failure.dart';
+import '../../../summary/presentation/summary_providers.dart';
 import '../feed_providers.dart';
 import 'summary_card.dart';
+
+/// 요약 삭제 확인 대화상자. 삭제하면 true.
+Future<bool> confirmDeleteSummary(BuildContext context, String title) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('요약을 삭제할까요?'),
+      content: Text('"$title" 요약이 삭제됩니다.\n'
+          '자동 수집으로 다시 요약되지 않으며, 다시 공유하면 새로 요약할 수 있어요.'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('취소')),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('삭제', style: TextStyle(color: ctx.colors.danger))),
+      ],
+    ),
+  );
+  return ok == true;
+}
 
 /// 요약 카드 목록 (당겨서 새로고침 + 무한 스크롤 + 로딩/빈/오류 상태).
 /// 피드와 북마크 탭이 공용으로 사용한다.
@@ -81,7 +104,8 @@ class _SummaryFeedListState extends ConsumerState<SummaryFeedList> {
         ),
       ],
       data: (state) {
-        if (state.items.isEmpty) {
+        final items = visibleItems(state.items, flags);
+        if (items.isEmpty) {
           return [
             SliverFillRemaining(
               hasScrollBody: false,
@@ -98,15 +122,21 @@ class _SummaryFeedListState extends ConsumerState<SummaryFeedList> {
             padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.lg),
             sliver: SliverList.separated(
-              itemCount: state.items.length,
+              itemCount: items.length,
               separatorBuilder: (_, __) =>
                   const SizedBox(height: AppSpacing.md),
               itemBuilder: (context, i) {
-                final item = applyFlags(state.items[i], flags);
-                return SummaryCard(
-                  key: ValueKey(item.videoId),
-                  item: item,
-                  onTap: () => context.push('/summary/${item.videoId}'),
+                final item = applyFlags(items[i], flags);
+                return Dismissible(
+                  key: ValueKey('dismiss-${item.videoId}'),
+                  direction: DismissDirection.endToStart,
+                  background: _deleteBackground(context),
+                  confirmDismiss: (_) => _delete(item.videoId, item.title),
+                  child: SummaryCard(
+                    key: ValueKey(item.videoId),
+                    item: item,
+                    onTap: () => context.push('/summary/${item.videoId}'),
+                  ),
                 );
               },
             ),
@@ -124,6 +154,46 @@ class _SummaryFeedListState extends ConsumerState<SummaryFeedList> {
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: slivers,
+      ),
+    );
+  }
+
+  /// 밀어서 삭제: 확인 후 서버에서 지운다. 실패하면 카드를 되돌린다.
+  Future<bool> _delete(String videoId, String title) async {
+    if (!await confirmDeleteSummary(context, title)) return false;
+    try {
+      await deleteSummary(ref, videoId);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('요약을 삭제했어요.')));
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(toFailure(e).message)));
+      }
+      return false;
+    }
+  }
+
+  Widget _deleteBackground(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: c.danger.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_outline_rounded, color: c.danger),
+          const SizedBox(width: 6),
+          Text('삭제',
+              style: TextStyle(color: c.danger, fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }

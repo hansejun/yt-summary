@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/di.dart';
+import '../../channels/presentation/channels_providers.dart';
 import '../../feed/presentation/feed_providers.dart';
 import '../domain/entities/summary.dart';
 
@@ -43,9 +44,19 @@ class SummaryDetailController
       rethrow;
     } finally {
       // 북마크 탭은 구성원이 바뀌므로 다시 불러온다.
-      ref.invalidate(feedControllerProvider(const FeedQuery(bookmarked: true)));
+      for (final sort in SummarySort.values) {
+        ref.invalidate(
+            feedControllerProvider(FeedQuery(bookmarked: true, sort: sort)));
+      }
     }
   }
+}
+
+/// 요약 삭제. 성공하면 목록에서 바로 숨기고 채널 요약 수를 다시 불러온다.
+Future<void> deleteSummary(WidgetRef ref, String videoId) async {
+  await ref.read(summaryRepositoryProvider).deleteSummary(videoId);
+  ref.read(summaryFlagsProvider.notifier).apply(videoId, deleted: true);
+  ref.invalidate(channelsControllerProvider);
 }
 
 final summaryDetailControllerProvider = AsyncNotifierProvider.family<

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../features/channels/data/models/channel_dto.dart';
 import '../../../features/queue/data/models/queue_dto.dart';
 import '../../../features/summary/data/models/summary_dto.dart';
+import '../../../features/summary/domain/entities/summary.dart';
 import '../../error/failure.dart';
 import '../app_backend.dart';
 import 'feed_cursor.dart';
@@ -20,7 +21,7 @@ class SupabaseDataSource implements AppBackend {
 
   static const _listColumns = 'video_id,youtube_video_id,title,channel_title,'
       'thumbnail_url,duration_sec,published_at,is_live_archive,tldr,'
-      'content_type,enriched,is_read,is_bookmarked,created_at';
+      'content_type,enriched,is_read,is_bookmarked,created_at,uploaded_sort_at';
 
   // ---- summaries ----
   @override
@@ -30,23 +31,30 @@ class SupabaseDataSource implements AppBackend {
     String? channelId,
     bool? bookmarked,
     bool? unread,
+    SummarySort sort = SummarySort.summarized,
+    bool? live,
   }) =>
       guardSupabase(() async {
         final size = limit.clamp(1, 50);
+        final column = sortColumn(sort);
         var q = _client.from('summary_feed').select(_listColumns);
         if (channelId != null) q = q.eq('channel_id', channelId);
         if (bookmarked == true) q = q.eq('is_bookmarked', true);
         if (unread == true) q = q.eq('is_read', false);
+        if (live != null) q = q.eq('is_live_archive', live);
         final decoded = FeedCursor.tryDecode(cursor);
         if (cursor != null && decoded == null) {
           throw const InvalidRequestFailure('페이지 커서가 올바르지 않습니다.');
         }
+        if (decoded != null && decoded.column != column) {
+          throw const InvalidRequestFailure('정렬이 바뀌어 커서를 쓸 수 없습니다.');
+        }
         if (decoded != null) q = q.or(decoded.toOrFilter());
         final rows = await q
-            .order('created_at', ascending: false)
+            .order(column, ascending: false)
             .order('video_id', ascending: false)
             .limit(size + 1);
-        return mapSummaryPage(rows, size);
+        return mapSummaryPage(rows, size, column: column);
       });
 
   @override
@@ -82,6 +90,16 @@ class SupabaseDataSource implements AppBackend {
           }
         }
         return _fetchDetail(videoId);
+      });
+
+  @override
+  Future<void> deleteSummary(String videoId) => guardSupabase(() async {
+        final deleted = await _client
+            .from('summaries')
+            .delete()
+            .eq('video_id', videoId)
+            .select('video_id');
+        if (deleted.isEmpty) throw const NotFoundFailure('요약을 찾을 수 없습니다.');
       });
 
   // ---- queue ----
@@ -151,13 +169,30 @@ class SupabaseDataSource implements AppBackend {
 
   @override
   Future<ChannelDto> setActive(String id, bool isActive) =>
+      updateChannel(id, isActive: isActive);
+
+  @override
+  Future<ChannelDto> updateChannel(
+    String id, {
+    bool? isActive,
+    bool? includeLive,
+    String? customTitle,
+  }) =>
       guardSupabase(() async {
-        final updated = await _client
-            .from('channels')
-            .update({'is_active': isActive})
-            .eq('id', id)
-            .select('id');
-        if (updated.isEmpty) throw const NotFoundFailure('채널을 찾을 수 없습니다.');
+        final patch = channelPatch(
+            isActive: isActive,
+            includeLive: includeLive,
+            customTitle: customTitle);
+        if (patch.isNotEmpty) {
+          final updated = await _client
+              .from('channels')
+              .update(patch)
+              .eq('id', id)
+              .select('id');
+          if (updated.isEmpty) {
+            throw const NotFoundFailure('채널을 찾을 수 없습니다.');
+          }
+        }
         final row = await _client
             .from('channel_list')
             .select()
@@ -175,16 +210,41 @@ class SupabaseDataSource implements AppBackend {
       });
 }
 
+/// 정렬 → `summary_feed` 정렬 컬럼.
+String sortColumn(SummarySort sort) => switch (sort) {
+      SummarySort.summarized => FeedCursor.createdAtColumn,
+      SummarySort.uploaded => FeedCursor.uploadedColumn,
+    };
+
+/// 채널 수정 값. 별칭은 앞뒤 공백을 지우고, 비어 있으면 null(원래 이름)로 되돌린다.
+Map<String, dynamic> channelPatch({
+  bool? isActive,
+  bool? includeLive,
+  String? customTitle,
+}) {
+  final title = customTitle?.trim();
+  if (title != null && title.length > 80) {
+    throw const InvalidRequestFailure('채널 이름은 80자 이하로 입력하세요.');
+  }
+  return {
+    if (isActive != null) 'is_active': isActive,
+    if (includeLive != null) 'include_live': includeLive,
+    if (customTitle != null) 'custom_title': title!.isEmpty ? null : title,
+  };
+}
+
 /// `limit + 1`개를 조회한 행에서 한 페이지와 다음 커서를 만든다.
-SummaryPageDto mapSummaryPage(List<Map<String, dynamic>> rows, int size) {
+SummaryPageDto mapSummaryPage(List<Map<String, dynamic>> rows, int size,
+    {String column = FeedCursor.createdAtColumn}) {
   final hasMore = rows.length > size;
   final page = hasMore ? rows.sublist(0, size) : rows;
   String? next;
   if (hasMore) {
     final last = page.last;
     next = FeedCursor(
-      createdAt: last['created_at'] as String,
+      createdAt: last[column] as String,
       videoId: last['video_id'] as String,
+      column: column,
     ).encode();
   }
   return SummaryPageDto(

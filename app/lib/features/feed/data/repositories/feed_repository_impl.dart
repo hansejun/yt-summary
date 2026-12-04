@@ -13,6 +13,8 @@ class FeedRepositoryImpl implements FeedRepository {
     String? channelId,
     bool? bookmarked,
     bool? unread,
+    SummarySort sort = SummarySort.summarized,
+    bool? live,
   }) async =>
       (await _remote.listSummaries(
         limit: limit,
@@ -20,6 +22,8 @@ class FeedRepositoryImpl implements FeedRepository {
         channelId: channelId,
         bookmarked: bookmarked,
         unread: unread,
+        sort: sort,
+        live: live,
       ))
           .toEntity();
 }

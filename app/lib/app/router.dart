@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../core/design_system/tokens.dart';
 import '../features/auth/presentation/pages/login_page.dart';
 import '../features/bookmarks/presentation/pages/bookmarks_page.dart';
+import '../features/channels/presentation/pages/channel_detail_page.dart';
 import '../features/channels/presentation/pages/channels_page.dart';
 import '../features/feed/presentation/pages/feed_page.dart';
 import '../features/queue/presentation/pages/queue_page.dart';
@@ -16,7 +17,7 @@ import '../features/summary/presentation/pages/summary_detail_page.dart';
 
 final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-/// go_router 설정. 하단 탭 4개(피드/대기열/북마크/설정) + 루트 스택(상세, 채널 관리).
+/// go_router 설정. 하단 탭 5개(피드/대기열/채널/북마크/설정) + 루트 스택(요약 상세, 채널 상세).
 ///
 /// [isLoggedIn]이 false면 항상 `/login`으로 보내고, 로그인 상태에서 `/login`이면 피드로 보낸다.
 /// 로그인 메일 링크(`com.hansejun.ytsummary://login-callback?...`)가 라우트로 들어와도
@@ -64,6 +65,12 @@ GoRouter buildRouter({
             ]),
             StatefulShellBranch(routes: [
               GoRoute(
+                path: '/channels',
+                builder: (_, __) => const ChannelsPage(),
+              ),
+            ]),
+            StatefulShellBranch(routes: [
+              GoRoute(
                 path: '/bookmarks',
                 builder: (_, __) => const BookmarksPage(),
               ),
@@ -85,11 +92,11 @@ GoRouter buildRouter({
           ),
         ),
         GoRoute(
-          path: '/channels',
+          path: '/channel/:id',
           parentNavigatorKey: _rootKey,
           pageBuilder: (context, state) => CupertinoPage(
             key: state.pageKey,
-            child: const ChannelsPage(),
+            child: ChannelDetailPage(channelId: state.pathParameters['id']!),
           ),
         ),
       ],
@@ -138,6 +145,11 @@ class _Shell extends ConsumerWidget {
                 child: const Icon(Icons.schedule_rounded),
               ),
               label: '대기열',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.subscriptions_outlined),
+              selectedIcon: Icon(Icons.subscriptions_rounded),
+              label: '채널',
             ),
             const NavigationDestination(
               icon: Icon(Icons.bookmark_border_rounded),

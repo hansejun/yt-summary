@@ -16,7 +16,8 @@ from ytsum.db.repository import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 STUB_SQL = ROOT / "supabase" / "tests" / "local_stub.sql"
-MIGRATION_SQL = ROOT / "supabase" / "migrations" / "20261203000000_init.sql"
+# 모든 마이그레이션을 파일명(타임스탬프) 순서로 적용한다
+MIGRATION_FILES = sorted((ROOT / "supabase" / "migrations").glob("*.sql"))
 
 TEST_DATABASE_URL = os.environ.get("YTSUM_TEST_DATABASE_URL", "postgresql:///ytsum_test")
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
@@ -46,7 +47,8 @@ def pg_conn():
     conn.execute("DROP SCHEMA IF EXISTS auth CASCADE")
     conn.execute("CREATE SCHEMA public")
     conn.execute(STUB_SQL.read_text(encoding="utf-8"))
-    conn.execute(MIGRATION_SQL.read_text(encoding="utf-8"))
+    for path in MIGRATION_FILES:
+        conn.execute(path.read_text(encoding="utf-8"))
     yield conn
     conn.close()
 

@@ -16,4 +16,7 @@ class SummaryRepositoryImpl implements SummaryRepository {
       (await _remote.patchSummary(videoId,
               isRead: isRead, isBookmarked: isBookmarked))
           .toEntity();
+
+  @override
+  Future<void> deleteSummary(String videoId) => _remote.deleteSummary(videoId);
 }

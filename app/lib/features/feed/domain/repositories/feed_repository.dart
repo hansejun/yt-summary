@@ -8,5 +8,7 @@ abstract interface class FeedRepository {
     String? channelId,
     bool? bookmarked,
     bool? unread,
+    SummarySort sort = SummarySort.summarized,
+    bool? live,
   });
 }

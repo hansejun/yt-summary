@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../app/di.dart';
 import '../../../../core/config/app_config.dart';
@@ -196,23 +195,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         side: BorderSide(color: c.border),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xl),
-                const SectionLabel('관리'),
-                AppCard(
-                  onTap: () => context.push('/channels'),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg, vertical: AppSpacing.lg),
-                  child: Row(
-                    children: [
-                      Icon(Icons.tv_rounded, size: 20, color: c.accent),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                          child: Text('채널 관리',
-                              style: t.heading.copyWith(fontSize: 15))),
-                      Icon(Icons.chevron_right_rounded, color: c.textTertiary),
-                    ],
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),

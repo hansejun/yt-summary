@@ -337,7 +337,7 @@ def channel_list() -> None:
         table.add_column(col)
     for c in channels:
         table.add_row(
-            c.title,
+            c.display_title + (f" [dim]({c.title})[/]" if c.custom_title else "") + (" [magenta]LIVE[/]" if c.include_live else ""),
             c.handle or "",
             c.youtube_channel_id,
             "[green]ON[/]" if c.is_active else "[dim]OFF[/]",

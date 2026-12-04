@@ -57,6 +57,24 @@ def test_판정_60초_이하와_라이브_다시보기는_제외_일반_영상�
     assert evaluate_entry(entry, lambda v: _meta(v)).action == "pending"
 
 
+def test_판정_라이브_포함_채널은_라이브_다시보기도_통과():
+    entry = FEED.entries[1]
+    assert evaluate_entry(entry, lambda v: _meta(v, live=True), include_live=True).action == "pending"
+    # Shorts는 라이브 포함과 무관하게 제외
+    assert evaluate_entry(entry, lambda v: _meta(v, duration=45), include_live=True).action == "skipped"
+
+
+def test_라이브_포함_채널의_수집은_라이브_다시보기를_pending으로(repo):
+    channel = _channel(repo, True)
+    repo.conn.execute("UPDATE channels SET include_live = true WHERE id = %s", (channel.id,))
+    channel = repo.find_channel_by_youtube_id(UC)
+    assert channel.include_live
+    res = collect_channel(repo, channel, feed=FEED, fetch_meta=fake_meta)
+    assert "liveArchCCC" in [e.video_id for e in res.new_pending]
+    row = repo.get_video_by_youtube_id("liveArchCCC")
+    assert row.status == "pending" and row.is_live_archive
+
+
 def test_판정_라이브_예정과_조회_실패는_보류():
     def upcoming(_):
         raise LiveNotReadyError("라이브 진행 중")

@@ -13,6 +13,12 @@ class ChannelRow(BaseModel):
     thumbnail_url: str | None = None
     is_active: bool = True
     last_checked_at: str | None = None
+    include_live: bool = False  # 켜면 자동 수집에서 라이브 다시보기도 pending
+    custom_title: str | None = None  # 앱에서 지정한 별칭
+
+    @property
+    def display_title(self) -> str:
+        return self.custom_title or self.title
 
 
 class ChannelInfo(ChannelRow):

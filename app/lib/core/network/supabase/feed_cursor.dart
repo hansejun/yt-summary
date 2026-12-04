@@ -1,17 +1,32 @@
 import 'dart:convert';
 
-/// 피드 키셋 커서 (`created_at desc, video_id desc` 정렬 기준 마지막 행).
+/// 피드 키셋 커서 (`<정렬 컬럼> desc, video_id desc` 기준 마지막 행).
 ///
 /// 앱에는 불투명한 문자열(base64url JSON)로만 노출한다.
 class FeedCursor {
-  const FeedCursor({required this.createdAt, required this.videoId});
+  const FeedCursor({
+    required this.createdAt,
+    required this.videoId,
+    this.column = createdAtColumn,
+  });
 
-  /// PostgREST가 돌려준 `created_at` 원문 (마이크로초 정밀도 보존을 위해 문자열 그대로).
+  static const createdAtColumn = 'created_at';
+  static const uploadedColumn = 'uploaded_sort_at';
+  static const _columns = {createdAtColumn, uploadedColumn};
+
+  /// 정렬 컬럼 값 원문 (마이크로초 정밀도 보존을 위해 문자열 그대로).
+  /// 이름은 호환을 위해 유지하며, [column]이 업로드순이면 `uploaded_sort_at` 값이다.
   final String createdAt;
   final String videoId;
 
-  String encode() =>
-      base64Url.encode(utf8.encode(jsonEncode({'c': createdAt, 'v': videoId})));
+  /// 정렬 컬럼 (`created_at` = 요약순, `uploaded_sort_at` = 업로드순).
+  final String column;
+
+  String encode() => base64Url.encode(utf8.encode(jsonEncode({
+        'c': createdAt,
+        'v': videoId,
+        if (column != createdAtColumn) 's': column,
+      })));
 
   /// 잘못된 커서면 null.
   static FeedCursor? tryDecode(String? raw) {
@@ -21,8 +36,10 @@ class FeedCursor {
       if (map is! Map) return null;
       final c = map['c'];
       final v = map['v'];
+      final s = map['s'] ?? createdAtColumn;
       if (c is! String || v is! String || c.isEmpty || v.isEmpty) return null;
-      return FeedCursor(createdAt: c, videoId: v);
+      if (s is! String || !_columns.contains(s)) return null;
+      return FeedCursor(createdAt: c, videoId: v, column: s);
     } on FormatException {
       return null;
     }
@@ -33,6 +50,6 @@ class FeedCursor {
   String toOrFilter() {
     final c = createdAt.replaceAll('"', '');
     final v = videoId.replaceAll('"', '');
-    return 'created_at.lt."$c",and(created_at.eq."$c",video_id.lt."$v")';
+    return '$column.lt."$c",and($column.eq."$c",video_id.lt."$v")';
   }
 }

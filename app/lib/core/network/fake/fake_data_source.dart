@@ -1,6 +1,7 @@
 import '../../../features/channels/data/models/channel_dto.dart';
 import '../../../features/queue/data/models/queue_dto.dart';
 import '../../../features/summary/data/models/summary_dto.dart';
+import '../../../features/summary/domain/entities/summary.dart';
 import '../../error/failure.dart';
 import '../../utils/youtube_url.dart';
 import '../app_backend.dart';
@@ -44,12 +45,19 @@ class FakeDataSource implements AppBackend {
     String? channelId,
     bool? bookmarked,
     bool? unread,
+    SummarySort sort = SummarySort.summarized,
+    bool? live,
   }) async {
     await _delay();
-    final sorted = [..._summaries]..sort((a, b) =>
-        (b['created_at'] as String).compareTo(a['created_at'] as String));
+    String key(Map<String, dynamic> s) => switch (sort) {
+          SummarySort.summarized => s['created_at'] as String,
+          SummarySort.uploaded =>
+            (s['published_at'] as String?) ?? s['created_at'] as String,
+        };
+    final sorted = [..._summaries]..sort((a, b) => key(b).compareTo(key(a)));
     final filtered = sorted.where((s) {
       if (channelId != null && s['channel_id'] != channelId) return false;
+      if (live != null && (s['is_live_archive'] == true) != live) return false;
       if (bookmarked == true && s['is_bookmarked'] != true) return false;
       if (unread == true && s['is_read'] == true) return false;
       return true;
@@ -83,6 +91,16 @@ class FakeDataSource implements AppBackend {
     if (isRead != null) s['is_read'] = isRead;
     if (isBookmarked != null) s['is_bookmarked'] = isBookmarked;
     return SummaryDetailDto.fromJson(s);
+  }
+
+  @override
+  Future<void> deleteSummary(String videoId) async {
+    await _delay();
+    final before = _summaries.length;
+    _summaries.removeWhere((s) => s['video_id'] == videoId);
+    if (_summaries.length == before) {
+      throw const NotFoundFailure('요약을 찾을 수 없습니다.');
+    }
   }
 
   // ---- queue ----
@@ -167,8 +185,14 @@ class FakeDataSource implements AppBackend {
   // ---- channels ----
   Map<String, dynamic> _channelWithCount(Map<String, dynamic> c) => {
         ...c,
+        'title': (c['custom_title'] as String?) ?? c['title'],
+        'original_title': c['title'],
         'summary_count':
             _summaries.where((s) => s['channel_id'] == c['id']).length,
+        'live_summary_count': _summaries
+            .where((s) =>
+                s['channel_id'] == c['id'] && s['is_live_archive'] == true)
+            .length,
       };
 
   @override
@@ -180,11 +204,30 @@ class FakeDataSource implements AppBackend {
   }
 
   @override
-  Future<ChannelDto> setActive(String id, bool isActive) async {
+  Future<ChannelDto> setActive(String id, bool isActive) =>
+      updateChannel(id, isActive: isActive);
+
+  @override
+  Future<ChannelDto> updateChannel(
+    String id, {
+    bool? isActive,
+    bool? includeLive,
+    String? customTitle,
+  }) async {
     await _delay();
     final c = _channels.firstWhere((c) => c['id'] == id,
         orElse: () => throw const NotFoundFailure('채널을 찾을 수 없습니다.'));
-    c['is_active'] = isActive;
+    if (isActive != null) c['is_active'] = isActive;
+    if (includeLive != null) c['include_live'] = includeLive;
+    if (customTitle != null) {
+      final t = customTitle.trim();
+      c['custom_title'] = t.isEmpty ? null : t;
+      for (final s in _summaries) {
+        if (s['channel_id'] == id) {
+          s['channel_title'] = (c['custom_title'] as String?) ?? c['title'];
+        }
+      }
+    }
     return ChannelDto.fromJson(_channelWithCount(c));
   }
 

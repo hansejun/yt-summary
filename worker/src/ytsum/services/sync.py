@@ -249,7 +249,7 @@ class _Sync:
                 self.repo, channel, dry_run=self.opts.dry_run, on_metadata=self.on_metadata
             )
         except (RssError, OSError) as e:
-            self._warn(f"{channel.title}: RSS 확인 실패 — {e}")
+            self._warn(f"{channel.display_title}: RSS 확인 실패 — {e}")
             return
         for warning in result.warnings:
             self._warn(warning)
@@ -258,7 +258,7 @@ class _Sync:
         for entry in result.new_pending:
             note = "첫 구독: 최신 1편" if result.is_initial else "새 영상"
             self.report.plan.append(
-                PlanItem("video", "rss", f"{channel.title} · {entry.title}", note)
+                PlanItem("video", "rss", f"{channel.display_title} · {entry.title}", note)
             )
         for entry, reason in result.deferred:
             self.rep.info(f"보류: {entry.title} — {reason}")

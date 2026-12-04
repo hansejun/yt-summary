@@ -15,5 +15,18 @@ class ChannelRepositoryImpl implements ChannelRepository {
       (await _remote.setActive(id, isActive)).toEntity();
 
   @override
+  Future<Channel> updateChannel(
+    String id, {
+    bool? isActive,
+    bool? includeLive,
+    String? customTitle,
+  }) async =>
+      (await _remote.updateChannel(id,
+              isActive: isActive,
+              includeLive: includeLive,
+              customTitle: customTitle))
+          .toEntity();
+
+  @override
   Future<void> deleteChannel(String id) => _remote.deleteChannel(id);
 }

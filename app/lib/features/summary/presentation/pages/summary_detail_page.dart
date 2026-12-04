@@ -7,6 +7,8 @@ import '../../../../core/design_system/widgets.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/launcher.dart';
+import '../../../../core/utils/text_split.dart';
+import '../../../feed/presentation/widgets/summary_feed_list.dart';
 import '../../domain/entities/summary.dart';
 import '../summary_providers.dart';
 
@@ -25,6 +27,40 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
   Set<int>? _expanded;
 
   static const _manySections = 8;
+
+  /// 목차에서 섹션으로 이동하기 위한 키.
+  final _sectionKeys = <int, GlobalKey>{};
+
+  GlobalKey _keyFor(int i) => _sectionKeys.putIfAbsent(i, GlobalKey.new);
+
+  void _jumpTo(int i, Set<int> expanded) {
+    AppHaptics.selection();
+    if (!expanded.contains(i)) setState(() => _expanded = {...expanded, i});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _sectionKeys[i]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+            alignment: 0.02);
+      }
+    });
+  }
+
+  Future<void> _delete(SummaryDetail d) async {
+    if (!await confirmDeleteSummary(context, d.title)) return;
+    try {
+      await deleteSummary(ref, d.videoId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('요약을 삭제했어요.')));
+      Navigator.of(context).maybePop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(toFailure(e).message)));
+    }
+  }
 
   Set<int> _initialExpanded(int count) =>
       count > _manySections ? {0, 1} : {for (var i = 0; i < count; i++) i};
@@ -81,6 +117,27 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                 ),
               ),
             ),
+          if (detail != null)
+            PopupMenuButton<String>(
+              key: const ValueKey('summary-menu'),
+              icon: Icon(Icons.more_horiz_rounded, color: c.textSecondary),
+              onSelected: (v) {
+                if (v == 'delete') _delete(detail);
+              },
+              itemBuilder: (ctx) => [
+                PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.delete_outline_rounded,
+                        color: ctx.colors.danger),
+                    title: Text('요약 삭제',
+                        style: TextStyle(color: ctx.colors.danger)),
+                  ),
+                ),
+              ],
+            ),
           const SizedBox(width: 4),
         ],
       ),
@@ -118,12 +175,10 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
     final c = context.colors;
     final t = context.text;
     final expanded = _expanded ?? _initialExpanded(d.sections.length);
-    final meta = <String>[
-      if (d.channelTitle != null) d.channelTitle!,
-      if (d.publishedAt != null) formatRelative(d.publishedAt),
-      if (formatDuration(d.durationSec).isNotEmpty)
-        formatDuration(d.durationSec),
-    ];
+    final readChars = d.tldr.length +
+        d.keyPoints.fold<int>(0, (n, k) => n + k.length) +
+        d.sections.fold<int>(0, (n, s) => n + s.body.length);
+    final tldrSentences = splitSentences(d.tldr);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -143,9 +198,34 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        Text(d.title, style: t.title),
+        Text(d.title, style: t.title.copyWith(height: 1.35)),
         const SizedBox(height: AppSpacing.sm),
-        Text(meta.join('  ·  '), style: t.caption),
+        if (d.channelTitle != null)
+          Text(d.channelTitle!,
+              style: t.body.copyWith(
+                  color: c.textSecondary, fontWeight: FontWeight.w600)),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            if (d.publishedAt != null)
+              _MetaPill(
+                  key: const ValueKey('detail-uploaded'),
+                  icon: Icons.upload_rounded,
+                  label: '${formatDate(d.publishedAt)} 업로드'),
+            if (formatDuration(d.durationSec).isNotEmpty)
+              _MetaPill(
+                  icon: Icons.schedule_rounded,
+                  label: formatDuration(d.durationSec)),
+            _MetaPill(
+                icon: Icons.menu_book_rounded,
+                label: '${estimateReadMinutes(readChars)}분 읽기'),
+            _MetaPill(
+                icon: Icons.auto_awesome_rounded,
+                label: '${formatRelative(d.createdAt)} 요약'),
+          ],
+        ),
         const SizedBox(height: AppSpacing.lg),
 
         // TL;DR
@@ -170,7 +250,41 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              Text(d.tldr, style: t.body.copyWith(fontSize: 15.5)),
+              if (tldrSentences.length < 3)
+                Text(d.tldr,
+                    style: t.body.copyWith(fontSize: 15.5, height: 1.65))
+              else ...[
+                Text(tldrSentences.first,
+                    key: const ValueKey('tldr-lead'),
+                    style: t.body.copyWith(
+                        fontSize: 16,
+                        height: 1.55,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: AppSpacing.sm),
+                for (final line in tldrSentences.skip(1))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 9, right: 10),
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                                color: c.accent, shape: BoxShape.circle),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(line,
+                              style: t.body.copyWith(
+                                  fontSize: 15, height: 1.6)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -185,7 +299,7 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                   Padding(
                     padding: EdgeInsets.only(
                         bottom:
-                            i == d.keyPoints.length - 1 ? 0 : AppSpacing.md),
+                            i == d.keyPoints.length - 1 ? 0 : AppSpacing.lg),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -204,7 +318,7 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                                   color: c.accent)),
                         ),
                         const SizedBox(width: AppSpacing.md),
-                        Expanded(child: Text(d.keyPoints[i], style: t.body)),
+                        Expanded(child: _KeyPointText(d.keyPoints[i])),
                       ],
                     ),
                   ),
@@ -232,8 +346,17 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
                   )
                 : null,
           ),
+          if (d.sections.length >= 3) ...[
+            _TableOfContents(
+              titles: [for (final sec in d.sections) sec.title],
+              onTap: (i) => _jumpTo(i, expanded),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           for (var i = 0; i < d.sections.length; i++) ...[
             _SectionCard(
+              key: _keyFor(i),
+              index: i + 1,
               section: d.sections[i],
               expanded: expanded.contains(i),
               onToggle: () => setState(() {
@@ -319,14 +442,126 @@ class _SummaryDetailPageState extends ConsumerState<SummaryDetailPage> {
   }
 }
 
+/// 메타 정보 알약 (업로드 날짜, 길이, 읽는 시간).
+class _MetaPill extends StatelessWidget {
+  const _MetaPill({super.key, required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: c.surfaceAlt,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: c.textSecondary),
+          const SizedBox(width: 4),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: c.textSecondary)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 핵심 포인트: 첫 문장을 굵은 제목으로, 나머지를 설명으로.
+class _KeyPointText extends StatelessWidget {
+  const _KeyPointText(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    final parts = splitHeadline(text);
+    if (parts.headline == null) {
+      return Text(parts.body, style: t.body.copyWith(height: 1.6));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(parts.headline!,
+            style: t.body.copyWith(fontWeight: FontWeight.w700, height: 1.5)),
+        const SizedBox(height: 3),
+        Text(parts.body,
+            style: t.body.copyWith(
+                fontSize: 14, height: 1.6, color: c.textSecondary)),
+      ],
+    );
+  }
+}
+
+/// 세부 내용 목차. 누르면 해당 섹션으로 스크롤한다.
+class _TableOfContents extends StatelessWidget {
+  const _TableOfContents({required this.titles, required this.onTap});
+  final List<String> titles;
+  final void Function(int index) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    return AppCard(
+      key: const ValueKey('toc'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.xs),
+            child: Text('목차', style: t.overline.copyWith(color: c.accent)),
+          ),
+          for (var i = 0; i < titles.length; i++)
+            InkWell(
+              onTap: () => onTap(i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg, vertical: 7),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: Text('${i + 1}',
+                          style: t.label.copyWith(
+                              color: c.textTertiary,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    Expanded(
+                      child: Text(titles[i],
+                          style: t.body.copyWith(fontSize: 14.5, height: 1.4)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
+    super.key,
+    required this.index,
     required this.section,
     required this.expanded,
     required this.onToggle,
     required this.onLink,
   });
 
+  final int index;
   final SummarySection section;
   final bool expanded;
   final VoidCallback onToggle;
@@ -346,9 +581,26 @@ class _SectionCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    margin: const EdgeInsets.only(right: AppSpacing.md, top: 1),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.accentSoft,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Text('$index',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: c.accent)),
+                  ),
                   Expanded(
-                    child: Text(section.title, style: t.heading),
+                    child: Text(section.title,
+                        style: t.heading.copyWith(height: 1.35)),
                   ),
                   if (section.enriched) ...[
                     const SizedBox(width: AppSpacing.sm),
@@ -391,13 +643,15 @@ class _SectionCard extends StatelessWidget {
   MarkdownStyleSheet _markdownStyle(BuildContext context) {
     final c = context.colors;
     final t = context.text;
-    final body = t.body.copyWith(fontSize: 14.5, height: 1.6);
+    final body = t.body.copyWith(fontSize: 15, height: 1.75);
     return MarkdownStyleSheet(
       p: body,
-      strong: body.copyWith(fontWeight: FontWeight.w700),
+      // 굵은 글씨는 포인트 색으로 눈에 띄게
+      strong: body.copyWith(fontWeight: FontWeight.w700, color: c.accent),
       em: body.copyWith(fontStyle: FontStyle.italic),
       a: body.copyWith(color: c.accent),
-      listBullet: body.copyWith(color: c.textSecondary),
+      listBullet: body.copyWith(color: c.accent, fontWeight: FontWeight.w700),
+      listIndent: 20,
       h1: t.title,
       h2: t.heading,
       h3: t.heading,
@@ -421,7 +675,7 @@ class _SectionCard extends StatelessWidget {
       tableHead: body.copyWith(fontWeight: FontWeight.w700),
       tableBody: body,
       tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      blockSpacing: AppSpacing.sm,
+      blockSpacing: AppSpacing.md,
     );
   }
 }
