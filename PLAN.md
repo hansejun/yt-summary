@@ -550,3 +550,12 @@ yt-summary/
   - 이름 변경: 별칭 저장 → 제목·"원래 이름 …"·카드 채널명 반영, DB `custom_title`·`summary_feed.channel_title`·`ytsum channel list` 반영 → "원래 이름으로"로 복원 확인.
   - 라이브 토글: 앱에서 켜면 DB `include_live=t`. 실제 라이브 다시보기(`xSZIHunBL9U`)를 판정하면 꺼짐=skipped, 켜짐=pending. 확인 후 다시 끔.
   - 요약 삭제: 임시 요약 2건으로 스와이프 삭제·상세 메뉴 삭제 각각 확인 → 영상 `skipped`("사용자가 요약을 삭제함"), 실제 요약 10건은 그대로. 임시 행은 정리함.
+
+## 16. sync 자동 실행 (2026-12-04)
+
+- macOS launchd(LaunchAgent `com.hansejun.ytsum.sync`)가 **2시간마다** `ytsum sync`를 실행한다.
+- 등록·변경: `worker/scripts/install_schedule.sh [분]` (기본 120), 해제: `--uninstall`.
+- macOS 개인정보 보호로 백그라운드 작업은 `~/Desktop`의 레포를 읽을 수 없어서, 등록 스크립트가 worker를 `uv tool install`로 복사 설치(`~/.local/bin/ytsum`)하고 실행 스크립트를 `~/.ytsum/bin/`에 둔다. **worker 코드를 고친 뒤에는 등록 스크립트를 다시 실행해야 예약 실행에 반영된다.**
+- 로그: `~/.ytsum/logs/sync.log` (5MB 넘으면 `.1`로 회전). 비밀값은 ytsum이 `~/.ytsum/.env`에서 읽는다.
+- Mac이 켜져 있고 로그인돼 있어야 실행된다. 잠자기 중 놓친 실행은 깨어난 뒤 한 번 실행되고, 실행이 길어져도 겹쳐 돌지 않는다(launchd + `sync.lock`).
+- 확인: 등록 직후 수동 실행 exit 0, 같은 백그라운드 환경에서 `claude -p`·`aside` 동작 확인.
