@@ -21,13 +21,18 @@ YouTube 앱(또는 Safari)에서 영상을 **공유 → YT Summary** 로 보내�
 | `Tests/` | 로직 테스트 (`Tests/run.sh`) |
 
 ## 처음 설정
-1. Mac에서 `ytsum intake-token --copy`로 인테이크 토큰을 클립보드에 복사 (`~/.ytsum/config.json`의 `intake_token`, Supabase 함수 시크릿 `INTAKE_TOKEN`과 같은 값).
+인테이크 토큰은 **빌드에 포함**되므로 공유할 때 따로 입력하지 않는다.
+
+1. 빌드 전에 한 번 실행: `app/ios/scripts/write_intake_secrets.sh`
+   - `~/.ytsum/config.json`의 `intake_token`을 `ShareExtension/IntakeSecrets.xcconfig`(gitignore)에 기록한다.
+   - `ShareExtension.xcconfig`가 이 파일을 포함하고, `Info.plist`의 `YTSumIntakeToken`으로 앱에 들어간다.
+   - 토큰을 교체했다면 다시 실행한 뒤 재빌드한다.
 2. 앱을 기기/시뮬레이터에 설치한 뒤 공유 시트에서 **YT Summary**를 선택.
    - 처음에는 목록 맨 끝 **더 보기**에서 `YT Summary`를 켜고(즐겨찾기 추가) 선택한다.
-3. 설정 폼이 자동으로 나타난다 → **인테이크 주소**(기본 `https://zlfchatydncgmnfvbule.supabase.co/functions/v1/intake`)와 **인테이크 토큰**(붙여넣기) 입력 후 **저장**.
-   - 이후 변경은 헤더의 톱니바퀴(설정)에서.
+3. 바로 **요약 예약**을 누르면 된다.
+   - 기본 인테이크 주소: `https://zlfchatydncgmnfvbule.supabase.co/functions/v1/intake`
+   - 헤더의 톱니바퀴(설정)에서 주소·토큰을 직접 바꿀 수 있다. 직접 저장한 토큰이 빌드에 포함된 토큰보다 우선한다.
    - 설정은 익스텐션 자체 `UserDefaults.standard`(키 `ytsum.intake.url`/`ytsum.intake.token`)에 저장되며 메인 앱과 공유하지 않는다 (App Group 미사용).
-   - 예전 설정(Mac 로컬 `:8787` 주소/토큰)은 무시되고 새 기본 주소가 쓰인다.
 
 ## 무료 Apple ID 서명 참고
 - **Runner**와 **ShareExtension** 두 타깃 모두 Xcode의 Signing & Capabilities에서 **같은 개인 팀(Personal Team)** 을 선택해야 한다.
