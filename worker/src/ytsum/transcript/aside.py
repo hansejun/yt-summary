@@ -14,7 +14,7 @@ import subprocess
 import time
 
 from ytsum.config import get_settings
-from ytsum.transcript.base import Transcript, TranscriptError
+from ytsum.transcript.base import CaptionsNotReadyError, Transcript, TranscriptError
 
 ASIDE_TIMEOUT_SEC = 130  # aside repl 자체 제한(120초)보다 약간 길게
 APP_LAUNCH_WAIT_SEC = 6  # Aside 앱 창을 띄운 뒤 브라우저가 연결될 때까지 기다리는 시간
@@ -43,6 +43,7 @@ async function main() {
       const best = [...tracks].sort((a, b) => rank(a) - rank(b))[0] || null;
       return {
         status: resp.playabilityStatus?.status || null,
+        postLive: !!resp.videoDetails?.isPostLiveDvr,
         best: best && { url: best.baseUrl, lang: best.languageCode },
       };
     });
@@ -52,6 +53,10 @@ async function main() {
   if (info.status && info.status !== 'OK') {
     // 회원 전용·로그인 필요 등: 로그인된 창에서 다시 시도할 수 있다
     return { ok: false, unplayable: true, error: '재생할 수 없는 영상입니다 (' + info.status + ')' };
+  }
+  if (!info.best && info.postLive) {
+    // 끝난 지 얼마 안 된 라이브: YouTube가 다시보기를 처리한 뒤에야 자막을 만든다
+    return { ok: false, pending: true, error: '라이브 다시보기를 YouTube가 아직 처리 중이라 자막이 없습니다' };
   }
   // 자막 파일(json3)을 받아 텍스트로. pot 토큰 없이 요청하면 200 + 빈 본문이 온다
   const grab = (url) => page.evaluate(async (url) => {
@@ -215,6 +220,8 @@ def parse_output(stdout: str) -> Transcript:
         error = str(payload.get("error") or "알 수 없는 오류")
         if payload.get("unplayable"):
             raise AsideUnplayableError(error)
+        if payload.get("pending"):
+            raise CaptionsNotReadyError(error)
         raise TranscriptError(error)
     text = str(payload.get("text") or "")
     if not text.strip():
@@ -254,6 +261,8 @@ class AsideProvider:
             first = e
         try:
             return self._run(aside_bin, video_id, incognito=False)
+        except CaptionsNotReadyError as e:
+            raise CaptionsNotReadyError(f"로그인 창: {e}") from e
         except TranscriptError as e:
             raise TranscriptError(f"시크릿 창: {first}; 로그인 창: {e}") from e
 

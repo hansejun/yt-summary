@@ -84,3 +84,12 @@ def test_oembed_변환():
         "u",
         "oembed",
     )
+
+
+def test_다시보기_처리중인_라이브는_보류():
+    from ytsum.youtube.metadata import LiveNotReadyError
+
+    data = json.loads(json.dumps(PLAYER))
+    data["videoDetails"]["isPostLiveDvr"] = True
+    with pytest.raises(LiveNotReadyError, match="처리 중"):
+        parse_player_response("abcdefghijk", data)

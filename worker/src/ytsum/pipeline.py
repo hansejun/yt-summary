@@ -76,6 +76,9 @@ def _load_transcript(
     try:
         transcript = get_transcript(youtube_video_id)
     except TranscriptUnavailable as e:
+        if e.not_ready:
+            # 라이브 다시보기 처리 중 — 실패가 아니라 보류 (다음 sync에서 다시 시도)
+            raise LiveNotReadyError(f"자막이 아직 만들어지지 않았습니다 ({e})") from e
         if e.no_captions:
             return None, False
         raise

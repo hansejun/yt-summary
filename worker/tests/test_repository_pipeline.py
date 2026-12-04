@@ -273,3 +273,18 @@ def test_라이브_예정은_실패가_아니라_pending(repo, patched, monkeypa
         pipeline.process_video(VID, repo=repo)
     row = repo.get_video_by_youtube_id(VID)
     assert row.status == "pending" and "라이브" in row.error
+
+
+def test_자막이_아직_없는_라이브_다시보기는_pending(repo, patched, monkeypatch):
+    from ytsum.transcript import TranscriptUnavailable
+    from ytsum.youtube.metadata import LiveNotReadyError
+
+    def not_ready(vid):
+        raise TranscriptUnavailable({"aside": "처리 중"}, not_ready=True)
+
+    repo.upsert_video(youtube_video_id=VID, title="라이브", source="share")
+    monkeypatch.setattr(pipeline, "get_transcript", not_ready)
+    with pytest.raises(LiveNotReadyError):
+        pipeline.process_video(VID, repo=repo, force=True)
+    row = repo.get_video_by_youtube_id(VID)
+    assert row.status == "pending" and "자막이 아직" in row.error

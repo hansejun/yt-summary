@@ -214,3 +214,37 @@ def test_모두_실패하면_사유를_모아_던진다():
     assert exc.value.reasons == {"library": "자막 없음", "aside": "연결 안 됨"}
     assert exc.value.no_captions is True
     assert "library" in str(exc.value) and "aside" in str(exc.value)
+
+
+def test_자막_미생성_출력은_보류_예외():
+    with pytest.raises(aside_mod.CaptionsNotReadyError):
+        aside_mod.parse_output(json.dumps({"ok": False, "pending": True, "error": "처리 중"}))
+
+
+def test_로그인창에서_자막_미생성이면_보류_예외를_유지한다(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        if "--incognito" in cmd:
+            return FakeProc(json.dumps({"ok": False, "unplayable": True, "error": "UNPLAYABLE"}))
+        return FakeProc(json.dumps({"ok": False, "pending": True, "error": "처리 중"}))
+
+    monkeypatch.setattr(aside_mod.subprocess, "run", fake_run)
+    with pytest.raises(aside_mod.CaptionsNotReadyError, match="로그인 창"):
+        aside_mod.AsideProvider(aside_bin="/bin/aside", launch_app=False).fetch("abcdefghijk")
+
+
+def test_자막_미생성은_no_captions보다_우선한다():
+    from ytsum.transcript import CaptionsNotReadyError
+
+    class P:
+        def __init__(self, name, err):
+            self.name, self.err = name, err
+
+        def fetch(self, vid):
+            raise self.err
+
+    with pytest.raises(TranscriptUnavailable) as ei:
+        get_transcript(
+            "abcdefghijk",
+            [P("library", NoCaptionsError("없음")), P("aside", CaptionsNotReadyError("처리 중"))],
+        )
+    assert ei.value.not_ready and not ei.value.no_captions

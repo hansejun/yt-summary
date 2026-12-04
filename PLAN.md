@@ -605,3 +605,11 @@ yt-summary/
   - 실패했던 회원 전용 라이브 "하이루"(약 2시간 56분): 자막 40,524자를 받아 요약·저장까지 성공(128초).
   - 실데이터 목록: 라이브 탭 20개(회원 전용 포함, 최신순), 일반 영상 탭에 회원 전용 3편이 섞여 표시됨.
   - 테스트: worker 181, Flutter 104, Deno 48 통과.
+
+## 19. 막 끝난 라이브의 자막 대기 (2026-12-05)
+- 증상: 끝난 지 몇 시간 안 된 회원 전용 라이브가 "자막 트랙과 스크립트 패널을 모두 찾지 못했습니다"로 실패.
+- 원인: 다시보기 처리 중(`videoDetails.isPostLiveDvr`)인 영상은 YouTube가 자막 트랙을 아직 만들지 않았다. 코드 결함이 아니라 시기 문제.
+- 처리: 처리 중이면 실패가 아니라 보류(pending 유지, 다음 sync에서 재시도).
+  - 메타데이터 파서: `isPostLiveDvr`면 `LiveNotReadyError`.
+  - Aside: 트랙이 없고 `isPostLiveDvr`면 `{pending:true}` → `CaptionsNotReadyError`.
+  - `get_transcript`: 한 프로바이더라도 미생성이면 `TranscriptUnavailable(not_ready=True)` (no_captions보다 우선) → 파이프라인이 `LiveNotReadyError`로 바꿔 보류.

@@ -69,6 +69,9 @@ def parse_player_response(video_id: str, data: dict) -> VideoMetadata:
         raise MetadataError(f"영상 정보를 읽을 수 없습니다: {status}")
     if details.get("isLive") or details.get("isUpcoming"):
         raise LiveNotReadyError("라이브 진행 중이거나 예정된 영상입니다 (종료 후 다시 시도하세요)")
+    if details.get("isPostLiveDvr"):
+        # 끝난 직후의 라이브: 다시보기 처리가 끝나야 자막이 생긴다
+        raise LiveNotReadyError("라이브 다시보기를 YouTube가 아직 처리 중입니다 (나중에 다시 시도합니다)")
 
     micro = (data.get("microformat") or {}).get("playerMicroformatRenderer") or {}
     thumbs = (details.get("thumbnail") or {}).get("thumbnails") or []

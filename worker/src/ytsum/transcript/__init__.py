@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from ytsum.transcript.aside import AsideProvider
 from ytsum.transcript.base import (
+    CaptionsNotReadyError,
     NoCaptionsError,
     Transcript,
     TranscriptError,
@@ -27,23 +28,26 @@ def get_transcript(
     """
     reasons: dict[str, str] = {}
     no_captions = False
+    not_ready = False
     for provider in providers if providers is not None else default_providers():
         try:
             raw = provider.fetch(video_id)
         except TranscriptError as e:
             reasons[provider.name] = str(e)
             no_captions = no_captions or isinstance(e, NoCaptionsError)
+            not_ready = not_ready or isinstance(e, CaptionsNotReadyError)
             continue
         cleaned = clean_transcript(raw.text)
         if not cleaned:
             reasons[provider.name] = "정리 후 자막이 비어 있습니다"
             continue
         return raw.model_copy(update={"text": cleaned})
-    raise TranscriptUnavailable(reasons, no_captions=no_captions)
+    raise TranscriptUnavailable(reasons, no_captions=no_captions, not_ready=not_ready)
 
 
 __all__ = [
     "AsideProvider",
+    "CaptionsNotReadyError",
     "LibraryProvider",
     "NoCaptionsError",
     "Transcript",
