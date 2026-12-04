@@ -137,53 +137,127 @@ class _Shell extends ConsumerWidget {
       body: shell,
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
+          color: c.surface,
           border: Border(top: BorderSide(color: c.border)),
         ),
-        child: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) {
-            if (i != shell.currentIndex) {
-              HapticFeedback.selectionClick();
-            }
-            shell.goBranch(i, initialLocation: i == shell.currentIndex);
-          },
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.auto_awesome_mosaic_outlined),
-              selectedIcon: Icon(Icons.auto_awesome_mosaic_rounded),
-              label: '피드',
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 64,
+            child: Row(
+              children: [
+                for (final (i, tab) in _tabs.indexed)
+                  Expanded(
+                    child: _TabItem(
+                      tab: tab,
+                      selected: i == shell.currentIndex,
+                      badgeCount: i == 1 ? pending : 0,
+                      onTap: () {
+                        if (i != shell.currentIndex) {
+                          HapticFeedback.selectionClick();
+                        }
+                        shell.goBranch(i,
+                            initialLocation: i == shell.currentIndex);
+                      },
+                    ),
+                  ),
+              ],
             ),
-            NavigationDestination(
-              icon: Badge(
-                isLabelVisible: pending > 0,
-                label: Text('$pending'),
-                backgroundColor: c.accent,
-                child: const Icon(Icons.schedule_outlined),
-              ),
-              selectedIcon: Badge(
-                isLabelVisible: pending > 0,
-                label: Text('$pending'),
-                backgroundColor: c.accent,
-                child: const Icon(Icons.schedule_rounded),
-              ),
-              label: '대기열',
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _Tab = ({IconData icon, IconData selectedIcon, String label});
+
+const List<_Tab> _tabs = [
+  (
+    icon: Icons.auto_awesome_mosaic_outlined,
+    selectedIcon: Icons.auto_awesome_mosaic_rounded,
+    label: '피드'
+  ),
+  (
+    icon: Icons.schedule_outlined,
+    selectedIcon: Icons.schedule_rounded,
+    label: '대기열'
+  ),
+  (
+    icon: Icons.subscriptions_outlined,
+    selectedIcon: Icons.subscriptions_rounded,
+    label: '채널'
+  ),
+  (
+    icon: Icons.bookmark_border_rounded,
+    selectedIcon: Icons.bookmark_rounded,
+    label: '북마크'
+  ),
+  (icon: Icons.tune_rounded, selectedIcon: Icons.tune_rounded, label: '설정'),
+];
+
+/// 하단 탭 한 칸. 선택되면 아이콘과 글자를 함께 감싸는 배경을 칠한다.
+class _TabItem extends StatelessWidget {
+  const _TabItem({
+    required this.tab,
+    required this.selected,
+    required this.badgeCount,
+    required this.onTap,
+  });
+
+  final _Tab tab;
+  final bool selected;
+  final int badgeCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final color = selected ? c.accent : c.textTertiary;
+    Widget icon =
+        Icon(selected ? tab.selectedIcon : tab.icon, size: 22, color: color);
+    if (badgeCount > 0) {
+      icon = Badge(
+        label: Text('$badgeCount'),
+        backgroundColor: c.accent,
+        child: icon,
+      );
+    }
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tab.label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Center(
+          child: AnimatedContainer(
+            key: ValueKey('tab-${tab.label}'),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? c.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.subscriptions_outlined),
-              selectedIcon: Icon(Icons.subscriptions_rounded),
-              label: '채널',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(height: 3),
+                Text(
+                  tab.label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.bookmark_border_rounded),
-              selectedIcon: Icon(Icons.bookmark_rounded),
-              label: '북마크',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.tune_rounded),
-              selectedIcon: Icon(Icons.tune_rounded),
-              label: '설정',
-            ),
-          ],
+          ),
         ),
       ),
     );
